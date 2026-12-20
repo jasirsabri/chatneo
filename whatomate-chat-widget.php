@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ChatNeo
  * Description:       A floating, conversational WhatsApp chat widget with a fully generic Route engine — each destination department (Sales, Careers, Support, or anything you define) has its own questions, its own ending (WhatsApp handoff or a direct contact message), and its own optional ERPNext CRM mapping, all configured in the Route Builder without touching code.
- * Version:           1.10.4
+ * Version:           1.11.0
  * Author:            Consyst Group
  * Text Domain:       whatomate-chat-widget
  *
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'WCW_VERSION', '1.10.4' );
+define( 'WCW_VERSION', '1.11.0' );
 define( 'WCW_DB_VERSION', '1.9' );
 define( 'WCW_PLUGIN_FILE', __FILE__ );
 define( 'WCW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -26,6 +26,7 @@ require_once WCW_PLUGIN_DIR . 'includes/class-wcw-db.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-settings.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-routes.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-crm.php';
+require_once WCW_PLUGIN_DIR . 'includes/class-wcw-cache.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-routes-page.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-submissions-page.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-ajax.php';
@@ -92,5 +93,6 @@ function wcw_init() {
 	new WCW_Submissions_Page();
 	new WCW_Ajax();
 	new WCW_Frontend();
+	new WCW_Cache();
 }
 add_action( 'plugins_loaded', 'wcw_init' );

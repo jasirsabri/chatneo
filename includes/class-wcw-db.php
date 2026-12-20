@@ -387,46 +387,70 @@ class WCW_DB {
 	}
 
 	/**
-	 * Get total submission count, optionally filtered by route.
-	 *
-	 * @param string $route_id Optional route slug to filter by; '' for all.
+	 * SQL condition (no leading WHERE) matching submissions whose CRM push
+	 * was attempted and failed, and hasn't since succeeded on a retry.
 	 */
-	public static function get_total_submissions_count( $route_id = '' ) {
+	const CRM_FAILED_SQL = "crm_synced = 0 AND crm_sync_error IS NOT NULL AND crm_sync_error <> ''";
+
+	/**
+	 * Build a prepared WHERE clause from the Submissions page filters.
+	 *
+	 * @param string $route_id   Route slug to filter by; '' for all.
+	 * @param bool   $crm_failed Only rows whose CRM push failed.
+	 * @return string Either '' or ' WHERE …', already prepared.
+	 */
+	private static function submissions_where( $route_id, $crm_failed ) {
 		global $wpdb;
-		$table = self::submissions_table_name();
+		$conditions = array();
 
 		if ( '' !== $route_id ) {
-			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table WHERE route_id = %s", $route_id ) );
+			$conditions[] = $wpdb->prepare( 'route_id = %s', $route_id );
+		}
+		if ( $crm_failed ) {
+			$conditions[] = self::CRM_FAILED_SQL;
 		}
 
-		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table" );
+		return empty( $conditions ) ? '' : ' WHERE ' . implode( ' AND ', $conditions );
 	}
 
 	/**
-	 * Fetch a page of submissions, newest first, optionally filtered by route.
+	 * Get total submission count, optionally filtered.
 	 *
-	 * @param int    $per_page Rows per page.
-	 * @param int    $offset   Row offset.
-	 * @param string $route_id Optional route slug to filter by; '' for all.
+	 * @param string $route_id   Optional route slug to filter by; '' for all.
+	 * @param bool   $crm_failed Only count rows whose CRM push failed.
 	 */
-	public static function get_submissions( $per_page = 20, $offset = 0, $route_id = '' ) {
+	public static function get_total_submissions_count( $route_id = '', $crm_failed = false ) {
 		global $wpdb;
 		$table = self::submissions_table_name();
+		$where = self::submissions_where( $route_id, $crm_failed );
 
-		if ( '' !== $route_id ) {
-			return $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM $table WHERE route_id = %s ORDER BY created_at DESC LIMIT %d OFFSET %d",
-					$route_id,
-					$per_page,
-					$offset
-				)
-			);
-		}
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table$where" );
+	}
+
+	/**
+	 * Number of submissions that failed to reach the CRM and are still
+	 * unsent — drives the "needs attention" badge on the admin menu.
+	 */
+	public static function count_crm_failed() {
+		return self::get_total_submissions_count( '', true );
+	}
+
+	/**
+	 * Fetch a page of submissions, newest first, optionally filtered.
+	 *
+	 * @param int    $per_page   Rows per page.
+	 * @param int    $offset     Row offset.
+	 * @param string $route_id   Optional route slug to filter by; '' for all.
+	 * @param bool   $crm_failed Only rows whose CRM push failed.
+	 */
+	public static function get_submissions( $per_page = 20, $offset = 0, $route_id = '', $crm_failed = false ) {
+		global $wpdb;
+		$table = self::submissions_table_name();
+		$where = self::submissions_where( $route_id, $crm_failed );
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM $table ORDER BY created_at DESC LIMIT %d OFFSET %d",
+				"SELECT * FROM $table$where ORDER BY created_at DESC LIMIT %d OFFSET %d",
 				$per_page,
 				$offset
 			)
@@ -435,19 +459,30 @@ class WCW_DB {
 
 	/**
 	 * Fetch all submissions for CSV export, newest first, optionally
-	 * filtered by route.
+	 * filtered.
 	 *
-	 * @param string $route_id Optional route slug to filter by; '' for all.
+	 * @param string $route_id   Optional route slug to filter by; '' for all.
+	 * @param bool   $crm_failed Only rows whose CRM push failed.
 	 */
-	public static function get_all_submissions( $route_id = '' ) {
+	public static function get_all_submissions( $route_id = '', $crm_failed = false ) {
+		global $wpdb;
+		$table = self::submissions_table_name();
+		$where = self::submissions_where( $route_id, $crm_failed );
+
+		return $wpdb->get_results( "SELECT * FROM $table$where ORDER BY created_at DESC" );
+	}
+
+	/**
+	 * Fetch one submission row by ID.
+	 *
+	 * @param int $id Submission row ID.
+	 * @return object|null
+	 */
+	public static function get_submission( $id ) {
 		global $wpdb;
 		$table = self::submissions_table_name();
 
-		if ( '' !== $route_id ) {
-			return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE route_id = %s ORDER BY created_at DESC", $route_id ) );
-		}
-
-		return $wpdb->get_results( "SELECT * FROM $table ORDER BY created_at DESC" );
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table WHERE id = %d", (int) $id ) );
 	}
 
 	/**

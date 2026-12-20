@@ -49,7 +49,7 @@ class WCW_Frontend {
 		wp_enqueue_script( 'intl-tel-input', 'https://cdn.jsdelivr.net/npm/intl-tel-input@23.8.0/build/js/intlTelInputWithUtils.min.js', array(), '23.8.0', true );
 
 		wp_enqueue_style( 'wcw-widget', WCW_PLUGIN_URL . 'assets/css/widget.css', array(), WCW_VERSION );
-		wp_enqueue_script( 'wcw-widget', WCW_PLUGIN_URL . 'assets/js/widget.js', array( 'jquery', 'intl-tel-input' ), WCW_VERSION, true );
+		wp_enqueue_script( 'wcw-widget', WCW_PLUGIN_URL . 'assets/js/widget.js', array( 'intl-tel-input' ), WCW_VERSION, true );
 
 		// Build the opening line(s). If both a site name and agent name are
 		// configured, the bot introduces itself, thanks the visitor, then

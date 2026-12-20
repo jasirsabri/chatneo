@@ -1,6 +1,6 @@
 <?php
 /**
- * Admin settings page: WhatsApp number, message template, widget appearance.
+ * Admin settings page: widget appearance, WhatsApp number, ERPNext connection.
  *
  * @package Whatomate_Chat_Widget
  */
@@ -16,6 +16,8 @@ class WCW_Settings {
 	public function __construct() {
 		add_action( 'admin_menu', array( $this, 'add_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'wp_ajax_wcw_test_crm_connection', array( $this, 'ajax_test_connection' ) );
 	}
 
 	/**
@@ -150,7 +152,7 @@ class WCW_Settings {
 			'manage_options',
 			'wcw-settings',
 			array( $this, 'render_settings_page' ),
-			'dashicons-format-chat',
+			self::menu_icon(),
 			58
 		);
 
@@ -264,132 +266,149 @@ class WCW_Settings {
 		return $clean;
 	}
 
+	/**
+	 * Admin-only AJAX: check the ERPNext connection using the values
+	 * currently typed in the form (falling back to the saved secret when the
+	 * secret field was left blank, as it is on every page load).
+	 */
+	public function ajax_test_connection() {
+		if ( ! current_user_can( 'manage_options' ) || ! check_ajax_referer( 'wcw_test_crm_connection', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'You are not allowed to do this.', 'whatomate-chat-widget' ) ), 403 );
+		}
+
+		$saved = self::get_settings();
+
+		$base_url = isset( $_POST['base_url'] ) ? untrailingslashit( esc_url_raw( trim( wp_unslash( $_POST['base_url'] ) ) ) ) : '';
+		$api_key  = isset( $_POST['api_key'] ) ? sanitize_text_field( trim( wp_unslash( $_POST['api_key'] ) ) ) : '';
+		$secret   = isset( $_POST['api_secret'] ) ? sanitize_text_field( trim( wp_unslash( $_POST['api_secret'] ) ) ) : '';
+		if ( '' === $secret ) {
+			$secret = $saved['crm_api_secret'];
+		}
+
+		$result = WCW_CRM::test_connection( $base_url, $api_key, $secret );
+
+		if ( $result['success'] ) {
+			wp_send_json_success( array( 'message' => $result['message'] ) );
+		}
+		wp_send_json_error( array( 'message' => $result['message'] ) );
+	}
+
+	public function enqueue_assets( $hook ) {
+		if ( false === strpos( (string) $hook, 'wcw-settings' ) ) {
+			return;
+		}
+		wp_enqueue_script( 'wcw-settings-admin', WCW_PLUGIN_URL . 'assets/js/settings-admin.js', array(), WCW_VERSION, true );
+		wp_localize_script(
+			'wcw-settings-admin',
+			'wcwSettingsAdmin',
+			array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'wcw_test_crm_connection' ),
+				'testing' => __( 'Testing…', 'whatomate-chat-widget' ),
+				'failed'  => __( 'The test could not run. Reload the page and try again.', 'whatomate-chat-widget' ),
+			)
+		);
+	}
+
+	/**
+	 * Menu icon as an SVG data URI (a chat bubble), so it renders crisply
+	 * and follows the admin colour scheme in WordPress 7.2, which replaces
+	 * Dashicons in the admin menu with SVG icons.
+	 */
+	public static function menu_icon() {
+		$svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="black" d="M10 2C5.03 2 1 5.36 1 9.5c0 2.04.98 3.89 2.57 5.24L3 18l3.73-1.87c1 .3 2.1.47 3.27.47 4.97 0 9-3.36 9-7.5S14.97 2 10 2zM6 10.75a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm4 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm4 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>';
+		return 'data:image/svg+xml;base64,' . base64_encode( $svg ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	}
+
 	public function render_settings_page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
 
 		$settings = self::get_settings();
+		$name     = self::OPTION_KEY;
 		?>
 		<div class="wrap wcw-settings-wrap">
 			<h1><?php esc_html_e( 'ChatNeo Settings', 'whatomate-chat-widget' ); ?></h1>
 
 			<?php settings_errors( self::OPTION_KEY ); ?>
 
+			<p>
+				<?php esc_html_e( 'How the chat bubble looks, and where it sends visitors. The departments visitors choose from, and the questions each one asks, are set up on the Route Builder page.', 'whatomate-chat-widget' ); ?>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=wcw-routes' ) ); ?>"><?php esc_html_e( 'Open Route Builder', 'whatomate-chat-widget' ); ?></a>
+			</p>
+
 			<form method="post" action="options.php">
 				<?php settings_fields( 'wcw_settings_group' ); ?>
 
+				<h2 class="title"><?php esc_html_e( 'Widget', 'whatomate-chat-widget' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row">
-							<label for="wcw_enabled"><?php esc_html_e( 'Enable widget', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><?php esc_html_e( 'Show on site', 'whatomate-chat-widget' ); ?></th>
 						<td>
 							<label>
-								<input type="checkbox" id="wcw_enabled" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[enabled]" value="1" <?php checked( 1, $settings['enabled'] ); ?> />
-								<?php esc_html_e( 'Show the chat bubble on the site', 'whatomate-chat-widget' ); ?>
+								<input type="checkbox" id="wcw_enabled" name="<?php echo esc_attr( $name ); ?>[enabled]" value="1" <?php checked( 1, $settings['enabled'] ); ?> />
+								<?php esc_html_e( 'Show the chat bubble to visitors', 'whatomate-chat-widget' ); ?>
 							</label>
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_whatsapp_number"><?php esc_html_e( 'WhatsApp number', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_greeting_text"><?php esc_html_e( 'Bubble label', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="text" id="wcw_whatsapp_number" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[whatsapp_number]" value="<?php echo esc_attr( $settings['whatsapp_number'] ); ?>" placeholder="+919876543210" />
-							<p class="description"><?php esc_html_e( 'Include the country code, e.g. +919876543210. This is the Whatomate-connected business number visitors will be sent to.', 'whatomate-chat-widget' ); ?></p>
+							<input type="text" id="wcw_greeting_text" class="regular-text" name="<?php echo esc_attr( $name ); ?>[greeting_text]" value="<?php echo esc_attr( $settings['greeting_text'] ); ?>" />
+							<p class="description"><?php esc_html_e( 'Next to the bubble on desktop, and as the chat window title.', 'whatomate-chat-widget' ); ?></p>
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_site_name"><?php esc_html_e( 'Site / company name', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_agent_name"><?php esc_html_e( 'Greeting', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="text" id="wcw_site_name" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[site_name]" value="<?php echo esc_attr( $settings['site_name'] ); ?>" placeholder="Acme Corp" />
-							<p class="description"><?php esc_html_e( 'Used in the chat greeting (e.g. "Hi, I\'m Sarah from Acme Corp") and can be included in the WhatsApp message via {site_name} — helpful if one WhatsApp number receives leads from more than one site.', 'whatomate-chat-widget' ); ?></p>
+							<fieldset>
+								<legend class="screen-reader-text"><?php esc_html_e( 'Greeting', 'whatomate-chat-widget' ); ?></legend>
+								<label for="wcw_agent_name"><?php esc_html_e( 'Agent name', 'whatomate-chat-widget' ); ?></label><br />
+								<input type="text" id="wcw_agent_name" class="regular-text" name="<?php echo esc_attr( $name ); ?>[agent_name]" value="<?php echo esc_attr( $settings['agent_name'] ); ?>" placeholder="Sarah" /><br />
+								<label for="wcw_site_name"><?php esc_html_e( 'Company name', 'whatomate-chat-widget' ); ?></label><br />
+								<input type="text" id="wcw_site_name" class="regular-text" name="<?php echo esc_attr( $name ); ?>[site_name]" value="<?php echo esc_attr( $settings['site_name'] ); ?>" placeholder="Acme Corp" />
+								<p class="description"><?php esc_html_e( 'With both filled in, the chat opens with "Hey! I\'m Sarah from Acme Corp." Leave either blank for a generic greeting.', 'whatomate-chat-widget' ); ?></p>
+							</fieldset>
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_agent_name"><?php esc_html_e( 'Agent name', 'whatomate-chat-widget' ); ?></label>
-						</th>
-						<td>
-							<input type="text" id="wcw_agent_name" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[agent_name]" value="<?php echo esc_attr( $settings['agent_name'] ); ?>" placeholder="Sarah" />
-							<p class="description"><?php esc_html_e( 'The name the chat widget introduces itself with. Leave both this and the site name blank to use a generic greeting instead.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row">
-							<label for="wcw_message_template"><?php esc_html_e( 'Pre-filled message', 'whatomate-chat-widget' ); ?></label>
-						</th>
-						<td>
-							<textarea id="wcw_message_template" class="large-text" rows="6" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[message_template]"><?php echo esc_textarea( $settings['message_template'] ); ?></textarea>
-							<p class="description"><?php esc_html_e( 'Placeholders: {name}, {phone}, {email}, {department}, {intent}, {site_name}, {agent_name}. {department} is the destination department the visitor picked (Sales, for this path); {intent} is now their brief description of what they need.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row">
-							<label for="wcw_greeting_text"><?php esc_html_e( 'Bubble label text', 'whatomate-chat-widget' ); ?></label>
-						</th>
-						<td>
-							<input type="text" id="wcw_greeting_text" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[greeting_text]" value="<?php echo esc_attr( $settings['greeting_text'] ); ?>" />
-							<p class="description"><?php esc_html_e( 'Shown next to the chat icon on desktop, and as the panel\'s header title. Hidden on mobile and while the panel is open, where the icon speaks for itself.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row">
-							<label for="wcw_show_online_sticker"><?php esc_html_e( '"We are online" sticker', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><?php esc_html_e( 'Online badge', 'whatomate-chat-widget' ); ?></th>
 						<td>
 							<label>
-								<input type="checkbox" id="wcw_show_online_sticker" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[show_online_sticker]" value="1" <?php checked( 1, $settings['show_online_sticker'] ); ?> />
-								<?php esc_html_e( 'Show a small "we\'re online" badge above the bubble on desktop', 'whatomate-chat-widget' ); ?>
+								<input type="checkbox" id="wcw_show_online_sticker" name="<?php echo esc_attr( $name ); ?>[show_online_sticker]" value="1" <?php checked( 1, $settings['show_online_sticker'] ); ?> />
+								<?php esc_html_e( 'Show a badge above the bubble that says:', 'whatomate-chat-widget' ); ?>
 							</label>
-							<p class="description"><?php esc_html_e( 'On mobile this collapses to a small dot on the bubble itself to save space, rather than the full badge.', 'whatomate-chat-widget' ); ?></p>
+							<input type="text" id="wcw_online_sticker_text" class="regular-text" name="<?php echo esc_attr( $name ); ?>[online_sticker_text]" value="<?php echo esc_attr( $settings['online_sticker_text'] ); ?>" aria-label="<?php esc_attr_e( 'Badge text', 'whatomate-chat-widget' ); ?>" />
+							<p class="description"><?php esc_html_e( 'On phones it shrinks to a small dot on the bubble.', 'whatomate-chat-widget' ); ?></p>
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_online_sticker_text"><?php esc_html_e( 'Sticker text', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><?php esc_html_e( 'Colours', 'whatomate-chat-widget' ); ?></th>
 						<td>
-							<input type="text" id="wcw_online_sticker_text" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[online_sticker_text]" value="<?php echo esc_attr( $settings['online_sticker_text'] ); ?>" />
+							<fieldset class="wcw-colour-pair">
+								<legend class="screen-reader-text"><?php esc_html_e( 'Colours', 'whatomate-chat-widget' ); ?></legend>
+								<div>
+									<label for="wcw_bubble_color"><?php esc_html_e( 'Background', 'whatomate-chat-widget' ); ?></label><br />
+									<input type="text" id="wcw_bubble_color" class="wcw-color-field" name="<?php echo esc_attr( $name ); ?>[bubble_color]" value="<?php echo esc_attr( $settings['bubble_color'] ); ?>" />
+								</div>
+								<div>
+									<label for="wcw_foreground_color"><?php esc_html_e( 'Text and icon', 'whatomate-chat-widget' ); ?></label><br />
+									<input type="text" id="wcw_foreground_color" class="wcw-color-field" name="<?php echo esc_attr( $name ); ?>[foreground_color]" value="<?php echo esc_attr( $settings['foreground_color'] ); ?>" />
+								</div>
+							</fieldset>
+							<p class="description"><?php esc_html_e( 'Background is used for the bubble, the window header and the visitor\'s own messages. Text and icon sits on top of it.', 'whatomate-chat-widget' ); ?></p>
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_bubble_color"><?php esc_html_e( 'Background Colour', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_position"><?php esc_html_e( 'Position', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="text" id="wcw_bubble_color" class="wcw-color-field" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[bubble_color]" value="<?php echo esc_attr( $settings['bubble_color'] ); ?>" />
-							<p class="description"><?php esc_html_e( 'The main brand colour — the bubble, header, and your visitor\'s own chat messages all use this as their background.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row">
-							<label for="wcw_foreground_color"><?php esc_html_e( 'Foreground Colour', 'whatomate-chat-widget' ); ?></label>
-						</th>
-						<td>
-							<input type="text" id="wcw_foreground_color" class="wcw-color-field" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[foreground_color]" value="<?php echo esc_attr( $settings['foreground_color'] ); ?>" />
-							<p class="description"><?php esc_html_e( 'The text and icon colour shown on top of the Background Colour above — e.g. the bubble icon, header text, and your visitor\'s message text. Defaults to white.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row">
-							<label for="wcw_position"><?php esc_html_e( 'Widget position', 'whatomate-chat-widget' ); ?></label>
-						</th>
-						<td>
-							<select id="wcw_position" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[position]">
+							<select id="wcw_position" name="<?php echo esc_attr( $name ); ?>[position]">
 								<option value="bottom-right" <?php selected( 'bottom-right', $settings['position'] ); ?>><?php esc_html_e( 'Bottom right', 'whatomate-chat-widget' ); ?></option>
 								<option value="bottom-left" <?php selected( 'bottom-left', $settings['position'] ); ?>><?php esc_html_e( 'Bottom left', 'whatomate-chat-widget' ); ?></option>
 							</select>
@@ -397,41 +416,48 @@ class WCW_Settings {
 					</tr>
 				</table>
 
-				<h2><?php esc_html_e( 'Routes', 'whatomate-chat-widget' ); ?></h2>
-				<p class="description">
-					<?php esc_html_e( 'Departments, their questions, what happens when a visitor finishes (WhatsApp handoff or a direct contact message), and CRM push are all configured per-route now.', 'whatomate-chat-widget' ); ?>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=wcw-routes' ) ); ?>"><?php esc_html_e( 'Open the Route Builder →', 'whatomate-chat-widget' ); ?></a>
-				</p>
-
-				<h2><?php esc_html_e( 'ERPNext Connection', 'whatomate-chat-widget' ); ?></h2>
-				<p class="description"><?php esc_html_e( 'One shared connection to your ERPNext instance, using token authentication (Authorization: token api_key:api_secret). Which DocType and fields each route pushes to is configured per-route in the Route Builder — a Sales route might create a "Lead" while a Careers route creates a "Job Applicant", using the same connection.', 'whatomate-chat-widget' ); ?></p>
-
+				<h2 class="title"><?php esc_html_e( 'WhatsApp', 'whatomate-chat-widget' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row">
-							<label for="wcw_crm_base_url"><?php esc_html_e( 'ERPNext base URL', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_whatsapp_number"><?php esc_html_e( 'Business number', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="text" id="wcw_crm_base_url" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[crm_base_url]" value="<?php echo esc_attr( $settings['crm_base_url'] ); ?>" placeholder="https://crm.example.com" />
+							<input type="text" id="wcw_whatsapp_number" class="regular-text" name="<?php echo esc_attr( $name ); ?>[whatsapp_number]" value="<?php echo esc_attr( $settings['whatsapp_number'] ); ?>" placeholder="+919876543210" />
+							<p class="description"><?php esc_html_e( 'With country code. Every route that ends on WhatsApp sends visitors to this number.', 'whatomate-chat-widget' ); ?></p>
+						</td>
+					</tr>
+				</table>
+
+				<h2 class="title"><?php esc_html_e( 'ERPNext connection', 'whatomate-chat-widget' ); ?></h2>
+				<p><?php esc_html_e( 'Optional. One connection shared by every route. Which DocType and fields each route sends to is set on that route in Route Builder.', 'whatomate-chat-widget' ); ?></p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="wcw_crm_base_url"><?php esc_html_e( 'ERPNext address', 'whatomate-chat-widget' ); ?></label></th>
+						<td>
+							<input type="url" id="wcw_crm_base_url" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_base_url]" value="<?php echo esc_attr( $settings['crm_base_url'] ); ?>" placeholder="https://erp.example.com" />
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_crm_api_key"><?php esc_html_e( 'API Key', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_crm_api_key"><?php esc_html_e( 'API key', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="text" id="wcw_crm_api_key" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[crm_api_key]" value="<?php echo esc_attr( $settings['crm_api_key'] ); ?>" autocomplete="off" />
+							<input type="text" id="wcw_crm_api_key" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_api_key]" value="<?php echo esc_attr( $settings['crm_api_key'] ); ?>" autocomplete="off" />
 						</td>
 					</tr>
 
 					<tr>
-						<th scope="row">
-							<label for="wcw_crm_api_secret"><?php esc_html_e( 'API Secret', 'whatomate-chat-widget' ); ?></label>
-						</th>
+						<th scope="row"><label for="wcw_crm_api_secret"><?php esc_html_e( 'API secret', 'whatomate-chat-widget' ); ?></label></th>
 						<td>
-							<input type="password" id="wcw_crm_api_secret" class="regular-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[crm_api_secret]" value="" autocomplete="off" placeholder="<?php echo esc_attr( '' !== $settings['crm_api_secret'] ? __( '•••••••• (saved — leave blank to keep it)', 'whatomate-chat-widget' ) : '' ); ?>" />
-							<p class="description"><?php esc_html_e( 'Left blank on this screen for security. Only fill this in when setting the secret for the first time or rotating it — leaving it blank on save keeps the existing value.', 'whatomate-chat-widget' ); ?></p>
+							<input type="password" id="wcw_crm_api_secret" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_api_secret]" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( '' !== $settings['crm_api_secret'] ? __( 'Saved. Leave blank to keep it.', 'whatomate-chat-widget' ) : '' ); ?>" />
+							<p class="description"><?php esc_html_e( 'Never shown again after saving. Type a new one only to replace it.', 'whatomate-chat-widget' ); ?></p>
+						</td>
+					</tr>
+
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Check', 'whatomate-chat-widget' ); ?></th>
+						<td>
+							<button type="button" class="button" id="wcw-test-connection"><?php esc_html_e( 'Test connection', 'whatomate-chat-widget' ); ?></button>
+							<span id="wcw-test-connection-result" class="wcw-test-result" role="status" aria-live="polite"></span>
+							<p class="description"><?php esc_html_e( 'Tests the values above, even before you save. Nothing is created in ERPNext.', 'whatomate-chat-widget' ); ?></p>
 						</td>
 					</tr>
 				</table>

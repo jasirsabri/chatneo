@@ -120,6 +120,135 @@ class WCW_CRM {
 	}
 
 	/**
+	 * Whether a stored submission can be (re)sent to the CRM right now: it
+	 * must be a finished conversation, not already synced, and its route
+	 * must still exist and currently be set up for CRM. Returns '' when it
+	 * can be sent, otherwise a short human-readable reason why not.
+	 *
+	 * @param array  $settings Result of WCW_Settings::get_settings().
+	 * @param object $sub      A row from the wcw_submissions table.
+	 */
+	public static function retry_blocker( $settings, $sub ) {
+		if ( empty( $sub->final_action_type ) ) {
+			return __( 'The visitor did not finish this conversation.', 'whatomate-chat-widget' );
+		}
+		if ( ! empty( $sub->crm_synced ) ) {
+			return __( 'Already sent to the CRM.', 'whatomate-chat-widget' );
+		}
+		$route = WCW_Routes::get_route( $sub->route_id );
+		if ( null === $route ) {
+			return __( 'This route no longer exists.', 'whatomate-chat-widget' );
+		}
+		if ( ! self::is_configured_for_route( $settings, $route ) ) {
+			return __( 'CRM is not set up for this route.', 'whatomate-chat-widget' );
+		}
+		return '';
+	}
+
+	/**
+	 * Re-send one stored submission to the CRM using the route's *current*
+	 * mapping (so a mapping fix applies to earlier failures), and record
+	 * the outcome on the row.
+	 *
+	 * @param object $sub A row from the wcw_submissions table.
+	 * @return array { success: bool, error: string }
+	 */
+	public static function retry_submission( $sub ) {
+		$settings = WCW_Settings::get_settings();
+		$blocker  = self::retry_blocker( $settings, $sub );
+		if ( '' !== $blocker ) {
+			return array(
+				'success' => false,
+				'error'   => $blocker,
+			);
+		}
+
+		$route   = WCW_Routes::get_route( $sub->route_id );
+		$answers = json_decode( (string) $sub->answers, true );
+		$values  = array_merge(
+			array(
+				'name'  => $sub->name,
+				'label' => $route['label'],
+			),
+			is_array( $answers ) ? $answers : array()
+		);
+
+		$result = self::push_submission( $settings, $route, $values );
+
+		WCW_DB::upsert_submission(
+			$sub->id,
+			array(
+				'crm_synced'     => $result['success'] ? 1 : 0,
+				'crm_sync_error' => $result['success'] ? '' : $result['error'],
+			)
+		);
+
+		return $result;
+	}
+
+	/**
+	 * Check that the ERPNext connection works, without creating anything:
+	 * asks Frappe which user the API key belongs to.
+	 *
+	 * @param string $base_url   ERPNext base URL, no trailing slash.
+	 * @param string $api_key    API key.
+	 * @param string $api_secret API secret.
+	 * @return array { success: bool, message: string }
+	 */
+	public static function test_connection( $base_url, $api_key, $api_secret ) {
+		if ( '' === $base_url || '' === $api_key || '' === $api_secret ) {
+			return array(
+				'success' => false,
+				'message' => __( 'Fill in the base URL, API key and API secret first.', 'whatomate-chat-widget' ),
+			);
+		}
+
+		$response = wp_remote_get(
+			$base_url . '/api/method/frappe.auth.get_logged_user',
+			array(
+				'timeout' => 10,
+				'headers' => array(
+					'Authorization' => 'token ' . $api_key . ':' . $api_secret,
+					'Accept'        => 'application/json',
+				),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return array(
+				'success' => false,
+				/* translators: %s: network error message */
+				'message' => sprintf( __( 'Could not reach ERPNext: %s', 'whatomate-chat-widget' ), $response->get_error_message() ),
+			);
+		}
+
+		$code    = wp_remote_retrieve_response_code( $response );
+		$decoded = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( 200 === $code && is_array( $decoded ) && ! empty( $decoded['message'] ) && is_string( $decoded['message'] ) ) {
+			return array(
+				'success' => true,
+				/* translators: %s: ERPNext user the API key belongs to */
+				'message' => sprintf( __( 'Connected. ERPNext recognises this key as %s.', 'whatomate-chat-widget' ), $decoded['message'] ),
+			);
+		}
+
+		if ( 401 === $code || 403 === $code ) {
+			return array(
+				'success' => false,
+				/* translators: %d: HTTP status code */
+				'message' => sprintf( __( 'ERPNext rejected the API key or secret (HTTP %d).', 'whatomate-chat-widget' ), $code ),
+			);
+		}
+
+		return array(
+			'success' => false,
+			/* translators: %d: HTTP status code */
+			'message' => sprintf( __( 'Unexpected response from ERPNext (HTTP %d). Check the base URL.', 'whatomate-chat-widget' ), $code ),
+		);
+	}
+
+	/**
 	 * Build the JSON payload using this route's own field mapping. Only
 	 * mapped (non-blank) fields are included, so an unmapped field is
 	 * simply omitted rather than sent under a guessed name.

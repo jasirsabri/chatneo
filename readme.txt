@@ -3,7 +3,7 @@ Contributors: Consyst Group
 Requires at least: 5.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 1.10.4
+Stable tag: 1.11.0
 License: GPLv2 or later
 
 A floating, conversational WhatsApp chat widget built on a fully generic
@@ -38,6 +38,32 @@ first message is what starts a compliant conversation that Whatomate
 can then pick up.
 
 == Changelog ==
+
+= 1.11.0 =
+First step of the admin clean-up. Nothing changes for visitors, and no
+settings need to be re-entered.
+* Submissions: the CRM column now says "Sent", "Not sent", "Not set up"
+  or "Not finished" in words. When a push failed, ERPNext's full error
+  is printed underneath instead of hiding in a hover tooltip.
+* Submissions: conversations that never reached ERPNext can now be sent
+  again. Use "Retry CRM" under the visitor's name, or tick several rows
+  and choose "Send to CRM" from Bulk actions. Retries use the route's
+  current CRM mapping, so fix the mapping first (for example, add a
+  missing Source), then retry.
+* Submissions: a new "Not sent to CRM" filter, and a red count on the
+  ChatNeo menu, show how many conversations are waiting.
+* Settings: grouped into Widget, WhatsApp and ERPNext connection. The
+  unused "Pre-filled message" box is gone; each route's own message
+  (in Route Builder) is what visitors actually send.
+* Settings: new "Test connection" button checks your ERPNext address,
+  API key and secret without creating anything.
+* After you save settings or routes, ChatNeo clears the page cache of
+  common caching plugins (WP Rocket, W3 Total Cache, LiteSpeed Cache,
+  WP Super Cache, SiteGround Optimizer, Autoptimize). If it can't find
+  one, it reminds you to clear yours by hand, for example in Seraphinite
+  Accelerator.
+* The menu icon is now an SVG, in line with WordPress 7.2, and the
+  widget no longer loads jQuery, which it never used.
 
 = 1.10.4 =
 * Route Builder: each route's CRM section now has a "Lead owner" field.
