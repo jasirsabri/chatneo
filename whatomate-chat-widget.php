@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ChatNeo
  * Description:       A floating, conversational WhatsApp chat widget with a fully generic Route engine — each destination department (Sales, Careers, Support, or anything you define) has its own questions, its own ending (WhatsApp handoff or a direct contact message), and its own optional ERPNext CRM mapping, all configured in the Route Builder without touching code.
- * Version:           2.1.0
+ * Version:           2.2.0
  * Requires at least: 6.8
  * Requires PHP:      7.4
  * Author:            Consyst Group
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'WCW_VERSION', '2.1.0' );
+define( 'WCW_VERSION', '2.2.0' );
 define( 'WCW_DB_VERSION', '2.1' );
 define( 'WCW_PLUGIN_FILE', __FILE__ );
 define( 'WCW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );

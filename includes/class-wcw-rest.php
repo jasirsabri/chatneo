@@ -116,6 +116,44 @@ class WCW_REST {
 
 		register_rest_route(
 			self::NS,
+			'/settings',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_settings' ),
+					'permission_callback' => array( __CLASS__, 'can_manage' ),
+				),
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'save_settings' ),
+					'permission_callback' => array( __CLASS__, 'can_manage' ),
+					'args'                => array(
+						'settings' => array(
+							'type'     => 'object',
+							'required' => true,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NS,
+			'/crm/test',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'test_crm' ),
+				'permission_callback' => array( __CLASS__, 'can_manage' ),
+				'args'                => array(
+					'base_url'   => array( 'type' => 'string', 'default' => '' ),
+					'api_key'    => array( 'type' => 'string', 'default' => '' ),
+					'api_secret' => array( 'type' => 'string', 'default' => '' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NS,
 			'/crm/fields',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -280,7 +318,57 @@ class WCW_REST {
 			return new WP_Error( 'wcw_no_routes', __( 'Keep at least one route with a name, or visitors will have nothing to choose.', 'whatomate-chat-widget' ), array( 'status' => 400 ) );
 		}
 		WCW_Routes::save_routes( $clean );
-		return rest_ensure_response( self::routes_payload() );
+		$payload          = self::routes_payload();
+		$payload['cache'] = WCW_Cache::take_message();
+		return rest_ensure_response( $payload );
+	}
+
+	/**
+	 * GET /settings
+	 */
+	public function get_settings() {
+		return rest_ensure_response( array( 'settings' => WCW_Settings::public_settings() ) );
+	}
+
+	/**
+	 * POST /settings
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function save_settings( $request ) {
+		$warnings = WCW_Settings::save_from_screen( (array) $request['settings'] );
+		$cache    = WCW_Cache::take_message();
+		return rest_ensure_response(
+			array(
+				'settings' => WCW_Settings::public_settings(),
+				'warnings' => $warnings,
+				'cache'    => $cache,
+			)
+		);
+	}
+
+	/**
+	 * POST /crm/test: check the connection values typed on the Settings
+	 * screen, saved or not. A blank secret means "use the saved one".
+	 * Nothing is created in the CRM.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function test_crm( $request ) {
+		$saved    = WCW_Settings::get_settings();
+		$base_url = untrailingslashit( esc_url_raw( trim( (string) $request['base_url'] ) ) );
+		$api_key  = sanitize_text_field( trim( (string) $request['api_key'] ) );
+		$secret   = sanitize_text_field( trim( (string) $request['api_secret'] ) );
+		if ( '' === $secret ) {
+			$secret = $saved['crm_api_secret'];
+		}
+		$result = WCW_CRM::test_connection( $base_url, $api_key, $secret );
+		return rest_ensure_response(
+			array(
+				'success' => (bool) $result['success'],
+				'message' => (string) $result['message'],
+			)
+		);
 	}
 
 	/**

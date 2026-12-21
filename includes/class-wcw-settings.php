@@ -16,7 +16,6 @@ class WCW_Settings {
 	public function __construct() {
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
-		add_action( 'wp_ajax_wcw_test_crm_connection', array( $this, 'ajax_test_connection' ) );
 	}
 
 	/**
@@ -157,9 +156,18 @@ class WCW_Settings {
 	 * Sanitize settings on save.
 	 */
 	public function sanitize_settings( $input ) {
+		return self::sanitize( $input );
+	}
+
+	/**
+	 * The cleaning itself, usable without an instance (the REST save).
+	 *
+	 * @param array $input Raw values.
+	 */
+	public static function sanitize( $input ) {
 		$clean = array();
 
-		$clean['enabled'] = isset( $input['enabled'] ) ? 1 : 0;
+		$clean['enabled'] = ! empty( $input['enabled'] ) ? 1 : 0;
 
 		// Strip everything except digits and a leading + from the number.
 		$number                    = isset( $input['whatsapp_number'] ) ? trim( $input['whatsapp_number'] ) : '';
@@ -194,7 +202,7 @@ class WCW_Settings {
 			? 'bottom-left'
 			: 'bottom-right';
 
-		$clean['show_online_sticker'] = isset( $input['show_online_sticker'] ) ? 1 : 0;
+		$clean['show_online_sticker'] = ! empty( $input['show_online_sticker'] ) ? 1 : 0;
 
 		$clean['online_sticker_text'] = isset( $input['online_sticker_text'] )
 			? sanitize_text_field( $input['online_sticker_text'] )
@@ -206,7 +214,7 @@ class WCW_Settings {
 			? untrailingslashit( esc_url_raw( trim( $input['crm_base_url'] ) ) )
 			: '';
 
-		$clean['crm_auto_retry'] = isset( $input['crm_auto_retry'] ) ? 1 : 0;
+		$clean['crm_auto_retry'] = ! empty( $input['crm_auto_retry'] ) ? 1 : 0;
 
 		$clean['crm_api_key'] = isset( $input['crm_api_key'] )
 			? sanitize_text_field( trim( $input['crm_api_key'] ) )
@@ -235,7 +243,7 @@ class WCW_Settings {
 			$clean[ $legacy_key ] = $existing_for_legacy[ $legacy_key ];
 		}
 
-		if ( '' === $clean['whatsapp_number'] ) {
+		if ( '' === $clean['whatsapp_number'] && function_exists( 'add_settings_error' ) ) {
 			add_settings_error(
 				self::OPTION_KEY,
 				'wcw_missing_number',
@@ -248,46 +256,103 @@ class WCW_Settings {
 	}
 
 	/**
-	 * Admin-only AJAX: check the ERPNext connection using the values
-	 * currently typed in the form (falling back to the saved secret when the
-	 * secret field was left blank, as it is on every page load).
+	 * The settings the Settings screen edits, as sent to it. The API secret
+	 * is never sent back, only whether one is saved; legacy keys stay out.
+	 *
+	 * @param array|null $settings Settings, or null for the saved ones.
 	 */
-	public function ajax_test_connection() {
-		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) || ! check_ajax_referer( 'wcw_test_crm_connection', 'nonce', false ) ) {
-			wp_send_json_error( array( 'message' => __( 'You are not allowed to do this.', 'whatomate-chat-widget' ) ), 403 );
+	public static function public_settings( $settings = null ) {
+		$settings = null === $settings ? self::get_settings() : $settings;
+		return array(
+			'enabled'             => ! empty( $settings['enabled'] ),
+			'greeting_text'       => (string) $settings['greeting_text'],
+			'agent_name'          => (string) $settings['agent_name'],
+			'site_name'           => (string) $settings['site_name'],
+			'show_online_sticker' => ! empty( $settings['show_online_sticker'] ),
+			'online_sticker_text' => (string) $settings['online_sticker_text'],
+			'bubble_color'        => (string) $settings['bubble_color'],
+			'foreground_color'    => (string) $settings['foreground_color'],
+			'position'            => 'bottom-left' === $settings['position'] ? 'bottom-left' : 'bottom-right',
+			'whatsapp_number'     => (string) $settings['whatsapp_number'],
+			'crm_base_url'        => (string) $settings['crm_base_url'],
+			'crm_api_key'         => (string) $settings['crm_api_key'],
+			'has_secret'          => '' !== (string) $settings['crm_api_secret'],
+			'crm_auto_retry'      => ! empty( $settings['crm_auto_retry'] ),
+		);
+	}
+
+	/**
+	 * Save from the Settings screen. Only the keys sent change; everything
+	 * else (including legacy keys and a secret left blank) is kept.
+	 *
+	 * @param array $changes Values from the screen.
+	 * @return array Warnings for the admin (strings).
+	 */
+	public static function save_from_screen( $changes ) {
+		$input   = self::get_settings();
+		$allowed = array_keys( self::public_settings() );
+		$allowed[] = 'crm_api_secret';
+		foreach ( (array) $changes as $key => $value ) {
+			if ( in_array( $key, $allowed, true ) && 'has_secret' !== $key ) {
+				$input[ $key ] = is_bool( $value ) ? ( $value ? 1 : 0 ) : ( is_scalar( $value ) ? (string) $value : '' );
+			}
+		}
+		if ( ! array_key_exists( 'crm_api_secret', (array) $changes ) ) {
+			$input['crm_api_secret'] = '';
 		}
 
-		$saved = self::get_settings();
+		$clean = self::sanitize( $input );
+		update_option( self::OPTION_KEY, $clean );
 
-		$base_url = isset( $_POST['base_url'] ) ? untrailingslashit( esc_url_raw( trim( wp_unslash( $_POST['base_url'] ) ) ) ) : '';
-		$api_key  = isset( $_POST['api_key'] ) ? sanitize_text_field( trim( wp_unslash( $_POST['api_key'] ) ) ) : '';
-		$secret   = isset( $_POST['api_secret'] ) ? sanitize_text_field( trim( wp_unslash( $_POST['api_secret'] ) ) ) : '';
-		if ( '' === $secret ) {
-			$secret = $saved['crm_api_secret'];
+		$warnings = array();
+		if ( '' === $clean['whatsapp_number'] ) {
+			$warnings[] = __( 'No WhatsApp number yet, so the chat stays hidden on your site.', 'whatomate-chat-widget' );
 		}
-
-		$result = WCW_CRM::test_connection( $base_url, $api_key, $secret );
-
-		if ( $result['success'] ) {
-			wp_send_json_success( array( 'message' => $result['message'] ) );
-		}
-		wp_send_json_error( array( 'message' => $result['message'] ) );
+		return $warnings;
 	}
 
 	public function enqueue_assets( $hook ) {
-		if ( false === strpos( (string) $hook, 'wcw-settings' ) ) {
+		$asset_file = WCW_PLUGIN_DIR . 'build/settings.asset.php';
+		if ( false === strpos( (string) $hook, 'wcw-settings' ) || ! file_exists( $asset_file ) ) {
 			return;
 		}
-		wp_enqueue_script( 'wcw-settings-admin', WCW_PLUGIN_URL . 'assets/js/settings-admin.js', array(), WCW_VERSION, true );
-		wp_localize_script(
-			'wcw-settings-admin',
-			'wcwSettingsAdmin',
-			array(
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'wcw_test_crm_connection' ),
-				'testing' => __( 'Testing…', 'whatomate-chat-widget' ),
-				'failed'  => __( 'The test could not run. Reload the page and try again.', 'whatomate-chat-widget' ),
-			)
+		$asset = include $asset_file;
+
+		wp_enqueue_script( 'wcw-settings-app', WCW_PLUGIN_URL . 'build/settings.js', $asset['dependencies'], $asset['version'], true );
+		wp_set_script_translations( 'wcw-settings-app', 'whatomate-chat-widget' );
+		wp_enqueue_style( 'wcw-settings-app', WCW_PLUGIN_URL . 'build/style-settings.css', array( 'wp-components' ), $asset['version'] );
+		wp_style_add_data( 'wcw-settings-app', 'rtl', 'replace' );
+
+		$routes = array();
+		foreach ( WCW_Routes::get_routes() as $route ) {
+			$routes[] = $route['label'];
+		}
+
+		wp_add_inline_script(
+			'wcw-settings-app',
+			'window.wcwSettings = ' . wp_json_encode(
+				array(
+					'routesUrl'   => admin_url( 'admin.php?page=wcw-routes' ),
+					'autoRetry'   => array(
+						'maxAttempts' => WCW_Auto_Retry::MAX_ATTEMPTS,
+						'maxAgeDays'  => WCW_Auto_Retry::MAX_AGE_DAYS,
+					),
+					// Everything the preview needs to draw the real widget.
+					'preview'     => array(
+						'css'       => WCW_PLUGIN_URL . 'assets/css/widget.css?ver=' . WCW_VERSION,
+						'markup'    => WCW_Frontend::widget_markup( array_merge( self::get_settings(), array( 'show_online_sticker' => 1 ) ), true ),
+						'routes'    => $routes,
+						'visitor'   => __( 'Jordan', 'whatomate-chat-widget' ),
+						/* translators: 1: agent name, 2: site/company name */
+						'agentLine' => __( "Hey! I'm %1\$s from %2\$s.", 'whatomate-chat-widget' ),
+						'lines'     => WCW_Frontend::greeting_lines( array( 'agent_name' => '', 'site_name' => '' ) ),
+						'agentRest' => array_slice( WCW_Frontend::greeting_lines( array( 'agent_name' => 'a', 'site_name' => 'b' ) ), 1 ),
+						'askRoute'  => __( 'Nice to meet you, {name}. Which department would you like to reach out to?', 'whatomate-chat-widget' ),
+						'input'     => __( 'Type your answer…', 'whatomate-chat-widget' ),
+					),
+				)
+			) . ';',
+			'before'
 		);
 	}
 
@@ -305,168 +370,16 @@ class WCW_Settings {
 		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) ) {
 			return;
 		}
-
-		$settings = self::get_settings();
-		$name     = self::OPTION_KEY;
 		?>
 		<div class="wrap wcw-settings-wrap">
 			<h1><?php esc_html_e( 'ChatNeo Settings', 'whatomate-chat-widget' ); ?></h1>
-
-			<?php settings_errors( self::OPTION_KEY ); ?>
-
-			<p>
-				<?php esc_html_e( 'How the chat bubble looks, and where it sends visitors. The departments visitors choose from, and the questions each one asks, are set up on the Route Builder page.', 'whatomate-chat-widget' ); ?>
-				<a href="<?php echo esc_url( admin_url( 'admin.php?page=wcw-routes' ) ); ?>"><?php esc_html_e( 'Open Route Builder', 'whatomate-chat-widget' ); ?></a>
-			</p>
-
-			<form method="post" action="options.php">
-				<?php settings_fields( 'wcw_settings_group' ); ?>
-
-				<h2 class="title"><?php esc_html_e( 'Widget', 'whatomate-chat-widget' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Show on site', 'whatomate-chat-widget' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" id="wcw_enabled" name="<?php echo esc_attr( $name ); ?>[enabled]" value="1" <?php checked( 1, $settings['enabled'] ); ?> />
-								<?php esc_html_e( 'Show the chat bubble to visitors', 'whatomate-chat-widget' ); ?>
-							</label>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><label for="wcw_greeting_text"><?php esc_html_e( 'Bubble label', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<input type="text" id="wcw_greeting_text" class="regular-text" name="<?php echo esc_attr( $name ); ?>[greeting_text]" value="<?php echo esc_attr( $settings['greeting_text'] ); ?>" />
-							<p class="description"><?php esc_html_e( 'Next to the bubble on desktop, and as the chat window title.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><label for="wcw_agent_name"><?php esc_html_e( 'Greeting', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<fieldset>
-								<legend class="screen-reader-text"><?php esc_html_e( 'Greeting', 'whatomate-chat-widget' ); ?></legend>
-								<label for="wcw_agent_name"><?php esc_html_e( 'Agent name', 'whatomate-chat-widget' ); ?></label><br />
-								<input type="text" id="wcw_agent_name" class="regular-text" name="<?php echo esc_attr( $name ); ?>[agent_name]" value="<?php echo esc_attr( $settings['agent_name'] ); ?>" placeholder="Sarah" /><br />
-								<label for="wcw_site_name"><?php esc_html_e( 'Company name', 'whatomate-chat-widget' ); ?></label><br />
-								<input type="text" id="wcw_site_name" class="regular-text" name="<?php echo esc_attr( $name ); ?>[site_name]" value="<?php echo esc_attr( $settings['site_name'] ); ?>" placeholder="Acme Corp" />
-								<p class="description"><?php esc_html_e( 'With both filled in, the chat opens with "Hey! I\'m Sarah from Acme Corp." Leave either blank for a generic greeting.', 'whatomate-chat-widget' ); ?></p>
-							</fieldset>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Online badge', 'whatomate-chat-widget' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" id="wcw_show_online_sticker" name="<?php echo esc_attr( $name ); ?>[show_online_sticker]" value="1" <?php checked( 1, $settings['show_online_sticker'] ); ?> />
-								<?php esc_html_e( 'Show a badge above the bubble that says:', 'whatomate-chat-widget' ); ?>
-							</label>
-							<input type="text" id="wcw_online_sticker_text" class="regular-text" name="<?php echo esc_attr( $name ); ?>[online_sticker_text]" value="<?php echo esc_attr( $settings['online_sticker_text'] ); ?>" aria-label="<?php esc_attr_e( 'Badge text', 'whatomate-chat-widget' ); ?>" />
-							<p class="description"><?php esc_html_e( 'On phones it shrinks to a small dot on the bubble.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Colours', 'whatomate-chat-widget' ); ?></th>
-						<td>
-							<fieldset class="wcw-colour-pair">
-								<legend class="screen-reader-text"><?php esc_html_e( 'Colours', 'whatomate-chat-widget' ); ?></legend>
-								<div>
-									<label for="wcw_bubble_color"><?php esc_html_e( 'Background', 'whatomate-chat-widget' ); ?></label><br />
-									<input type="text" id="wcw_bubble_color" class="wcw-color-field" name="<?php echo esc_attr( $name ); ?>[bubble_color]" value="<?php echo esc_attr( $settings['bubble_color'] ); ?>" />
-								</div>
-								<div>
-									<label for="wcw_foreground_color"><?php esc_html_e( 'Text and icon', 'whatomate-chat-widget' ); ?></label><br />
-									<input type="text" id="wcw_foreground_color" class="wcw-color-field" name="<?php echo esc_attr( $name ); ?>[foreground_color]" value="<?php echo esc_attr( $settings['foreground_color'] ); ?>" />
-								</div>
-							</fieldset>
-							<p class="description"><?php esc_html_e( 'Background is used for the bubble, the window header and the visitor\'s own messages. Text and icon sits on top of it.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><label for="wcw_position"><?php esc_html_e( 'Position', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<select id="wcw_position" name="<?php echo esc_attr( $name ); ?>[position]">
-								<option value="bottom-right" <?php selected( 'bottom-right', $settings['position'] ); ?>><?php esc_html_e( 'Bottom right', 'whatomate-chat-widget' ); ?></option>
-								<option value="bottom-left" <?php selected( 'bottom-left', $settings['position'] ); ?>><?php esc_html_e( 'Bottom left', 'whatomate-chat-widget' ); ?></option>
-							</select>
-						</td>
-					</tr>
-				</table>
-
-				<h2 class="title"><?php esc_html_e( 'WhatsApp', 'whatomate-chat-widget' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><label for="wcw_whatsapp_number"><?php esc_html_e( 'Business number', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<input type="text" id="wcw_whatsapp_number" class="regular-text" name="<?php echo esc_attr( $name ); ?>[whatsapp_number]" value="<?php echo esc_attr( $settings['whatsapp_number'] ); ?>" placeholder="+919876543210" />
-							<p class="description"><?php esc_html_e( 'With country code. Every route that ends on WhatsApp sends visitors to this number.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-				</table>
-
-				<h2 class="title"><?php esc_html_e( 'ERPNext connection', 'whatomate-chat-widget' ); ?></h2>
-				<p><?php esc_html_e( 'Optional. Your ERPNext site\'s address and an API key. ERPNext CRM and Frappe CRM both run on that site, so this one connection serves both. Which CRM, record type and fields each route sends to is set on that route in Route Builder.', 'whatomate-chat-widget' ); ?></p>
-				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><label for="wcw_crm_base_url"><?php esc_html_e( 'ERPNext address', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<input type="url" id="wcw_crm_base_url" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_base_url]" value="<?php echo esc_attr( $settings['crm_base_url'] ); ?>" placeholder="https://erp.example.com" />
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><label for="wcw_crm_api_key"><?php esc_html_e( 'API key', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<input type="text" id="wcw_crm_api_key" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_api_key]" value="<?php echo esc_attr( $settings['crm_api_key'] ); ?>" autocomplete="off" />
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><label for="wcw_crm_api_secret"><?php esc_html_e( 'API secret', 'whatomate-chat-widget' ); ?></label></th>
-						<td>
-							<input type="password" id="wcw_crm_api_secret" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_api_secret]" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( '' !== $settings['crm_api_secret'] ? __( 'Saved. Leave blank to keep it.', 'whatomate-chat-widget' ) : '' ); ?>" />
-							<p class="description"><?php esc_html_e( 'Never shown again after saving. Type a new one only to replace it.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><?php esc_html_e( 'If a send fails', 'whatomate-chat-widget' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="<?php echo esc_attr( $name ); ?>[crm_auto_retry]" value="1" <?php checked( 1, $settings['crm_auto_retry'] ); ?> />
-								<?php esc_html_e( 'Try again automatically', 'whatomate-chat-widget' ); ?>
-							</label>
-							<p class="description">
-								<?php
-								echo esc_html(
-									sprintf(
-										/* translators: 1: number of tries, 2: number of days */
-										__( 'Up to %1$d tries within %2$d days of the conversation, waiting longer between each. You can always resend by hand from Submissions.', 'whatomate-chat-widget' ),
-										WCW_Auto_Retry::MAX_ATTEMPTS,
-										WCW_Auto_Retry::MAX_AGE_DAYS
-									)
-								);
-								?>
-							</p>
-						</td>
-					</tr>
-
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Check', 'whatomate-chat-widget' ); ?></th>
-						<td>
-							<button type="button" class="button" id="wcw-test-connection"><?php esc_html_e( 'Test connection', 'whatomate-chat-widget' ); ?></button>
-							<span id="wcw-test-connection-result" class="wcw-test-result" role="status" aria-live="polite"></span>
-							<p class="description"><?php esc_html_e( 'Tests the values above, even before you save. Nothing is created in ERPNext.', 'whatomate-chat-widget' ); ?></p>
-						</td>
-					</tr>
-				</table>
-
-				<?php submit_button(); ?>
-			</form>
+			<?php if ( ! file_exists( WCW_PLUGIN_DIR . 'build/settings.asset.php' ) ) : ?>
+				<div class="notice notice-error"><p>
+					<?php esc_html_e( 'The Settings screen files are missing. Install ChatNeo from its release zip, which includes them.', 'whatomate-chat-widget' ); ?>
+				</p></div>
+			<?php else : ?>
+				<div id="wcw-settings-app"><p class="description"><?php esc_html_e( 'Loading…', 'whatomate-chat-widget' ); ?></p></div>
+			<?php endif; ?>
 		</div>
 		<?php
 	}

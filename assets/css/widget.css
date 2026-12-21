@@ -577,6 +577,13 @@
 		padding-bottom: calc(10px + env(safe-area-inset-bottom));
 	}
 
+	/* The fullscreen sheet has its own close button in the header. Left
+	   visible, the floating bubble would sit on top of the input row and
+	   cover the send button (or the text box, when docked left). */
+	#wcw-widget-root.wcw-open #wcw-bubble-btn {
+		display: none;
+	}
+
 	/* iOS Safari auto-zooms the page when a focused input's font-size is
 	   under 16px — on a fixed-position fullscreen panel that zoom breaks
 	   the whole layout the instant the keyboard opens. 16px keeps it from

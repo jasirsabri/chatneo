@@ -1,0 +1,182 @@
+/* ChatNeo > Settings (2.2). */
+
+.wcw-st {
+	margin-top: 12px;
+	max-width: 1280px;
+}
+
+.wcw-st-muted {
+	color: #646970;
+	margin: 0;
+}
+
+.wcw-st__bar {
+	position: sticky;
+	top: 32px;
+	z-index: 10;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 12px;
+	padding: 8px 0;
+	background: #f0f0f1;
+}
+
+.wcw-st__state {
+	color: #646970;
+}
+
+.wcw-st__state.is-dirty {
+	color: #996800;
+	font-weight: 600;
+}
+
+.wcw-st__notice {
+	margin: 0 0 12px;
+}
+
+.wcw-st__layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
+	gap: 20px;
+	align-items: start;
+}
+
+/* Form */
+
+.wcw-st-section {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	padding: 16px 20px 20px;
+	margin: 0 0 16px;
+}
+
+.wcw-st-section h2 {
+	margin: 0 0 4px;
+	font-size: 15px;
+}
+
+.wcw-st-fields {
+	margin-top: 12px;
+}
+
+.wcw-st-fields > * + * {
+	margin-top: 16px;
+}
+
+.wcw-st-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.wcw-st-row > * {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.wcw-st-label {
+	display: block;
+	margin-bottom: 8px;
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
+}
+
+.wcw-st-test {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.wcw-st-test .components-notice {
+	flex-basis: 100%;
+	margin: 0;
+}
+
+/* Preview */
+
+.wcw-st__preview {
+	position: sticky;
+	top: 90px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	padding: 12px 16px 16px;
+}
+
+.wcw-st-preview__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.wcw-st-preview__head strong {
+	margin-right: auto;
+}
+
+.wcw-st-switch {
+	display: inline-flex;
+}
+
+.wcw-st-switch .components-button + .components-button {
+	margin-left: -1px;
+}
+
+.wcw-st-preview__box {
+	display: flex;
+	justify-content: center;
+	margin-bottom: 8px;
+}
+
+.wcw-st-preview__screen {
+	position: relative;
+	overflow: hidden;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	background: #f6f7f7;
+}
+
+.wcw-st-preview__box.is-phone .wcw-st-preview__screen {
+	border: 6px solid #1e1e1e;
+	border-radius: 22px;
+}
+
+.wcw-st-preview__screen iframe {
+	display: block;
+	border: 0;
+	transform-origin: 0 0;
+	pointer-events: none;
+}
+
+.wcw-st-preview__off {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background: rgba(255, 255, 255, 0.82);
+	color: #1e1e1e;
+	font-weight: 600;
+	text-align: center;
+}
+
+@media (max-width: 960px) {
+	.wcw-st__layout {
+		grid-template-columns: 1fr;
+	}
+
+	.wcw-st__preview {
+		position: static;
+		order: -1;
+	}
+}
+
+@media (max-width: 782px) {
+	.wcw-st__bar {
+		top: 46px;
+	}
+}

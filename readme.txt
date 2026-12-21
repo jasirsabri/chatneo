@@ -3,7 +3,7 @@ Contributors: Consyst Group
 Requires at least: 6.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: GPLv2 or later
 
 A floating, conversational WhatsApp chat widget built on a fully generic
@@ -42,6 +42,29 @@ first message is what starts a compliant conversation that Whatomate
 can then pick up.
 
 == Changelog ==
+
+= 2.2.0 =
+A rebuilt Settings page with a live preview, and a fix for phones.
+Your settings carry over as they are.
+* Fix for visitors on phones: with the chat open, the round chat button
+  sat on top of the chat and covered the Send button (or the typing box,
+  with the bubble on the left). It is now hidden while the chat is open
+  on a phone; the X at the top of the chat closes it, as before.
+* New Settings page. A live preview beside the form shows the real chat
+  widget as you change it: computer or phone size, open or closed, with
+  your own greeting and route buttons.
+* Colours: pick from a few ready-made colours or your own. If the text
+  is hard to read on the background you chose, the page says so and
+  offers a one-click fix (for the default WhatsApp green, black text is
+  much easier to read than white).
+* WhatsApp: warns if the number looks too short to be a full
+  international number, and offers a link to open it in WhatsApp to
+  check it.
+* The ERPNext connection test now runs from the same page without a
+  reload, and saving tells you straight away whether your page cache
+  was cleared or needs clearing by hand.
+* After updating, clear your page cache (Seraphinite Accelerator on
+  consyst.biz) so visitors get the phone fix.
 
 = 2.1.0 =
 A rebuilt Route Builder, automatic CRM retries, and protection against

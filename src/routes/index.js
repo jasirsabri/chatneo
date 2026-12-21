@@ -891,7 +891,7 @@ function RouteBuilder() {
 				status: crmWarnings ? 'warning' : 'success',
 				message: crmWarnings
 					? __( 'Routes saved. Some CRM mappings still have warnings; check the CRM tab of the routes marked !.', 'whatomate-chat-widget' )
-					: __( 'Routes saved. Visitors see the changes straight away (clear your page cache if you use one).', 'whatomate-chat-widget' ),
+					: [ __( 'Routes saved.', 'whatomate-chat-widget' ), payload.cache ].filter( Boolean ).join( ' ' ),
 			} );
 		} catch ( e ) {
 			setNotice( { status: 'error', message: e.message || __( 'Could not save.', 'whatomate-chat-widget' ) } );

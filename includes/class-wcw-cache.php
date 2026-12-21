@@ -19,6 +19,9 @@ class WCW_Cache {
 
 	const NOTICE_TRANSIENT = 'wcw_cache_notice_';
 
+	/** @var string[]|null Caches cleared during this request, if a purge ran. */
+	private static $last = null;
+
 	public function __construct() {
 		foreach ( array( WCW_Settings::OPTION_KEY, WCW_Routes::OPTION_KEY ) as $option ) {
 			add_action( 'update_option_' . $option, array( $this, 'on_change' ) );
@@ -37,8 +40,26 @@ class WCW_Cache {
 		}
 		$done = true;
 
-		$cleared = self::purge();
+		$cleared    = self::purge();
+		self::$last = $cleared;
 		set_transient( self::NOTICE_TRANSIENT . get_current_user_id(), $cleared, 5 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * For screens that save over REST: what this request's save cleared,
+	 * worded for the admin, or '' if nothing was saved. Shown there and
+	 * then, so the one-time notice on the next page load is dropped.
+	 */
+	public static function take_message() {
+		if ( null === self::$last ) {
+			return '';
+		}
+		delete_transient( self::NOTICE_TRANSIENT . get_current_user_id() );
+		if ( ! empty( self::$last ) ) {
+			/* translators: %s: comma-separated list of caching plugins */
+			return sprintf( __( 'Page cache cleared (%s), so visitors see the change straight away.', 'whatomate-chat-widget' ), implode( ', ', self::$last ) );
+		}
+		return __( 'If your site uses a caching or optimisation plugin (for example Seraphinite Accelerator), clear its cache now. Until you do, visitors may keep seeing the old widget.', 'whatomate-chat-widget' );
 	}
 
 	/**

@@ -51,31 +51,7 @@ class WCW_Frontend {
 		wp_enqueue_style( 'wcw-widget', WCW_PLUGIN_URL . 'assets/css/widget.css', array(), WCW_VERSION );
 		wp_enqueue_script( 'wcw-widget', WCW_PLUGIN_URL . 'assets/js/widget.js', array( 'intl-tel-input' ), WCW_VERSION, true );
 
-		// Build the opening line(s). If both a site name and agent name are
-		// configured, the bot introduces itself, thanks the visitor, then
-		// asks for their name — as three separate chat messages; otherwise
-		// it falls back to a single generic greeting.
-		$site_name  = trim( $settings['site_name'] );
-		$agent_name = trim( $settings['agent_name'] );
-
-		// A direct request rather than a yes/no-shaped question — visitors
-		// sometimes reply "yes" or "sure" to a question here instead of
-		// actually typing their name.
-		$name_prompt = __( 'Please share your name to get started.', 'whatomate-chat-widget' );
-
-		if ( '' !== $site_name && '' !== $agent_name ) {
-			$greeting_lines = array(
-				/* translators: 1: agent name, 2: site/company name */
-				sprintf( __( "Hey! I'm %1\$s from %2\$s.", 'whatomate-chat-widget' ), $agent_name, $site_name ),
-				__( 'Thanks for reaching out!', 'whatomate-chat-widget' ),
-				$name_prompt,
-			);
-		} else {
-			$greeting_lines = array(
-				__( 'Hi there! Thanks for stopping by.', 'whatomate-chat-widget' ),
-				$name_prompt,
-			);
-		}
+		$greeting_lines = self::greeting_lines( $settings );
 
 		wp_localize_script(
 			'wcw-widget',
@@ -101,6 +77,37 @@ class WCW_Frontend {
 		);
 	}
 
+	/**
+	 * The visitor's opening message(s). With both a site name and an agent
+	 * name the bot introduces itself, thanks the visitor, then asks for
+	 * their name, as three separate messages; otherwise a generic greeting.
+	 *
+	 * @param array $settings Settings (agent_name, site_name).
+	 * @return string[]
+	 */
+	public static function greeting_lines( $settings ) {
+		$site_name  = trim( (string) $settings['site_name'] );
+		$agent_name = trim( (string) $settings['agent_name'] );
+
+		// A direct request rather than a yes/no-shaped question: visitors
+		// sometimes reply "yes" or "sure" to a question here instead of
+		// actually typing their name.
+		$name_prompt = __( 'Please share your name to get started.', 'whatomate-chat-widget' );
+
+		if ( '' !== $site_name && '' !== $agent_name ) {
+			return array(
+				/* translators: 1: agent name, 2: site/company name */
+				sprintf( __( "Hey! I'm %1\$s from %2\$s.", 'whatomate-chat-widget' ), $agent_name, $site_name ),
+				__( 'Thanks for reaching out!', 'whatomate-chat-widget' ),
+				$name_prompt,
+			);
+		}
+		return array(
+			__( 'Hi there! Thanks for stopping by.', 'whatomate-chat-widget' ),
+			$name_prompt,
+		);
+	}
+
 	public function render_widget() {
 		$settings = WCW_Settings::get_settings();
 
@@ -108,6 +115,19 @@ class WCW_Frontend {
 			return;
 		}
 
+		echo self::widget_markup( $settings ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+	}
+
+	/**
+	 * The widget's HTML. Also used, without the spam trap, by the Settings
+	 * screen's live preview, so the preview is the real thing.
+	 *
+	 * @param array $settings   Settings.
+	 * @param bool  $for_preview Leave out the spam-trap field.
+	 * @return string
+	 */
+	public static function widget_markup( $settings, $for_preview = false ) {
+		ob_start();
 		$position_class = ( 'bottom-left' === $settings['position'] ) ? 'wcw-pos-left' : 'wcw-pos-right';
 		?>
 		<div id="wcw-widget-root" class="<?php echo esc_attr( $position_class ); ?>" style="--wcw-background-color: <?php echo esc_attr( $settings['bubble_color'] ); ?>; --wcw-foreground-color: <?php echo esc_attr( $settings['foreground_color'] ); ?>;">
@@ -126,8 +146,9 @@ class WCW_Frontend {
 				<div id="wcw-chat-messages" aria-live="polite"></div>
 
 				<form id="wcw-chat-form" novalidate>
-					<?php // Honeypot: hidden from people and screen readers; bots that fill every field reveal themselves. ?>
+					<?php if ( ! $for_preview ) : // Honeypot: hidden from people and screen readers; bots that fill every field reveal themselves. ?>
 					<input type="text" id="wcw-hp" name="wcw_hp_field" value="" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden;" />
+					<?php endif; ?>
 					<div class="wcw-chat-input-wrap">
 						<div class="wcw-step-input" data-step="active">
 							<input type="text" id="wcw-input-active" autocomplete="off" disabled />
@@ -162,5 +183,6 @@ class WCW_Frontend {
 			</button>
 		</div>
 		<?php
+		return ob_get_clean();
 	}
 }
