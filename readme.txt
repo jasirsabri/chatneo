@@ -3,7 +3,7 @@ Contributors: Consyst Group
 Requires at least: 6.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 
 A floating, conversational WhatsApp chat widget built on a fully generic
@@ -42,6 +42,32 @@ first message is what starts a compliant conversation that Whatomate
 can then pick up.
 
 == Changelog ==
+
+= 2.1.0 =
+A rebuilt Route Builder, automatic CRM retries, and protection against
+spam. Visitors see no change. Your routes carry over as they are.
+* New Route Builder. Your routes are listed on the left; pick one to
+  edit it in three tabs: Conversation (the questions), Ending (WhatsApp
+  or a contact message, with a live example) and CRM.
+* The CRM tab reads the fields straight from your CRM. You pick fields
+  from a list instead of typing their names, choice fields offer their
+  own choices, and it warns you about anything the CRM requires that
+  nothing fills - the kind of problem that stopped leads reaching
+  ERPNext in October - before you save, not after leads fail.
+* Conversations that fail to reach your CRM are now tried again by
+  themselves: after 1, 2, 4 and 8 hours, up to 5 tries in all, within
+  7 days of the chat. You can switch this off in Settings. Failures
+  older than 7 days are not resent automatically; use Send to CRM on
+  the Submissions page for those.
+* Spam and abuse protection: a hidden trap field that catches bots, a
+  limit of 10 new chats per visitor every 10 minutes, and each
+  conversation can now only be updated by the visitor who started it.
+  A finished conversation is never sent to your CRM twice, even if the
+  visitor taps the final button again.
+* After updating, clear your page cache (Seraphinite Accelerator on
+  consyst.biz) so visitors get the new chat script. Until then, chats
+  still work but a half-finished chat may be saved as more than one
+  row.
 
 = 2.0.0 =
 The admin redesign. Visitors see no change. Your routes, settings and

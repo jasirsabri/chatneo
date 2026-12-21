@@ -7,6 +7,8 @@
  *   POST /submissions/delete     Delete chosen submissions (managers only).
  *   GET  /crm/fields             A record type's fields, read live from the
  *                                CRM (managers only; used by Route Builder).
+ *   GET  /routes                 Every route, plus the CRMs on offer (managers).
+ *   POST /routes                 Save every route at once (managers).
  *
  * @package Whatomate_Chat_Widget
  */
@@ -85,6 +87,30 @@ class WCW_REST {
 				'callback'            => array( $this, 'delete_submissions' ),
 				'permission_callback' => array( __CLASS__, 'can_manage' ),
 				'args'                => $ids_arg,
+			)
+		);
+
+		register_rest_route(
+			self::NS,
+			'/routes',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_routes' ),
+					'permission_callback' => array( __CLASS__, 'can_manage' ),
+				),
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'save_routes' ),
+					'permission_callback' => array( __CLASS__, 'can_manage' ),
+					'args'                => array(
+						'routes' => array(
+							'type'     => 'array',
+							'required' => true,
+							'maxItems' => 50,
+						),
+					),
+				),
 			)
 		);
 
@@ -200,6 +226,64 @@ class WCW_REST {
 	}
 
 	/**
+	 * Routes as the Route Builder edits them, plus what it needs to offer
+	 * choices: the CRMs and their record types, and whether a CRM
+	 * connection exists at all.
+	 */
+	public static function routes_payload() {
+		$connectors = array();
+		foreach ( WCW_CRM::connectors() as $connector ) {
+			$connectors[] = array(
+				'id'           => $connector->id(),
+				'label'        => $connector->label(),
+				'record_types' => $connector->record_types(),
+				'default_type' => $connector->default_record_type(),
+			);
+		}
+
+		$routes = array();
+		foreach ( WCW_Routes::get_routes() as $route ) {
+			// Fill in keys older saved routes may lack, so the editor can
+			// rely on one shape.
+			$crm = isset( $route['crm'] ) && is_array( $route['crm'] ) ? $route['crm'] : array();
+			$route['crm'] = array(
+				'enabled'       => ! empty( $crm['enabled'] ),
+				'connector'     => WCW_CRM::route_connector_id( $route ),
+				'doctype'       => isset( $crm['doctype'] ) ? (string) $crm['doctype'] : '',
+				'lead_owner'    => isset( $crm['lead_owner'] ) ? (string) $crm['lead_owner'] : '',
+				'field_map'     => (object) ( isset( $crm['field_map'] ) && is_array( $crm['field_map'] ) ? $crm['field_map'] : array() ),
+				'static_fields' => (object) ( isset( $crm['static_fields'] ) && is_array( $crm['static_fields'] ) ? $crm['static_fields'] : array() ),
+			);
+			$routes[] = $route;
+		}
+
+		return array(
+			'routes'        => $routes,
+			'connectors'    => $connectors,
+			'crm_connected' => WCW_CRM::is_connected( WCW_Settings::get_settings() ),
+		);
+	}
+
+	public function get_routes() {
+		return rest_ensure_response( self::routes_payload() );
+	}
+
+	/**
+	 * POST /routes — the whole list, in display order. Cleaned by the same
+	 * WCW_Routes::sanitize_routes() the old form used.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function save_routes( $request ) {
+		$clean = WCW_Routes::sanitize_routes( (array) $request['routes'] );
+		if ( empty( $clean ) ) {
+			return new WP_Error( 'wcw_no_routes', __( 'Keep at least one route with a name, or visitors will have nothing to choose.', 'whatomate-chat-widget' ), array( 'status' => 400 ) );
+		}
+		WCW_Routes::save_routes( $clean );
+		return rest_ensure_response( self::routes_payload() );
+	}
+
+	/**
 	 * GET /crm/fields
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -241,6 +325,7 @@ class WCW_REST {
 		}
 
 		$blocker   = WCW_CRM::retry_blocker( $settings, $row );
+		$attempts  = isset( $row->crm_attempts ) ? (int) $row->crm_attempts : 0;
 		$connector = ! empty( $row->crm_connector ) ? WCW_CRM::get_connector( $row->crm_connector ) : null;
 
 		$visited = json_decode( (string) $row->visited_pages, true );
@@ -259,6 +344,11 @@ class WCW_REST {
 			'crm_record_id'  => isset( $row->crm_record_id ) ? (string) $row->crm_record_id : '',
 			'crm_record_url' => isset( $row->crm_record_id ) ? WCW_CRM::submission_record_url( $settings, $row ) : '',
 			'can_retry'      => '' === $blocker,
+			'crm_attempts'   => $attempts,
+			// Whether the hourly job will still try this one by itself.
+			'auto_retry'     => 'failed' === $status && '' === $blocker && WCW_Auto_Retry::enabled( $settings )
+				&& $attempts < WCW_Auto_Retry::MAX_ATTEMPTS
+				&& strtotime( (string) $row->created_at ) >= current_time( 'timestamp' ) - WCW_Auto_Retry::MAX_AGE_DAYS * DAY_IN_SECONDS, // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested
 			'retry_blocker'  => $blocker,
 			'page_url'       => (string) $row->page_url,
 			'visited_pages'  => is_array( $visited ) ? array_values( array_filter( $visited, 'is_string' ) ) : array(),

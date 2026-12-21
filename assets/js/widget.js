@@ -12,6 +12,7 @@
 		var form       = document.getElementById('wcw-chat-form');
 		var sendBtn    = document.getElementById('wcw-chat-send');
 		var activeInput = document.getElementById('wcw-input-active');
+		var honeypotEl = document.getElementById('wcw-hp');
 
 		if (!root || !bubbleBtn || !panel || !form || !activeInput) {
 			return;
@@ -95,6 +96,10 @@
 		var questionIndex = -1; // -1 until a route is picked
 		var answers = {};
 		var submissionId = '';
+		var submissionToken = '';
+		// Saves run one after another, so each knows the id/token the
+		// previous one got back (two at once would start two rows).
+		var syncQueue = Promise.resolve();
 		var conversationStarted = false;
 		var awaitingResponse = false;
 		var currentQuestion = null; // the question object currently being asked, or null (name / route step)
@@ -313,9 +318,6 @@
 				.then(function (json) {
 					typing.remove();
 					if (json && json.success && json.data) {
-						if (json.data.submission_id) {
-							submissionId = json.data.submission_id;
-						}
 						if (json.data.redirect_url) {
 							botSay(fillTemplate(i18n.whatsappTransition, { name: name })).then(function () {
 								addWhatsAppButton(json.data.redirect_url);
@@ -327,7 +329,7 @@
 							return;
 						}
 					}
-					showSubmissionError();
+					showSubmissionError(json && json.data && json.data.errors && json.data.errors.general);
 				})
 				.catch(function () {
 					typing.remove();
@@ -339,10 +341,21 @@
 		// partial saves after each question (fire-and-forget) and as the
 		// final call once every question has been answered.
 		function syncSubmission(isFinal) {
+			var result = syncQueue.then(function () {
+				return sendSubmission(isFinal);
+			});
+			// Keep the queue going even if this save fails.
+			syncQueue = result.catch(function () {});
+			return result;
+		}
+
+		function sendSubmission(isFinal) {
 			var formData = new FormData();
 			formData.append('action', 'wcw_submit_route');
 			formData.append('nonce', wcwData.nonce);
 			formData.append('submission_id', submissionId);
+			formData.append('submission_token', submissionToken);
+			formData.append('wcw_hp', honeypotEl ? honeypotEl.value : '');
 			formData.append('route_id', selectedRoute ? selectedRoute.id : '');
 			formData.append('name', name);
 			formData.append('answers', JSON.stringify(answers));
@@ -354,24 +367,27 @@
 				method: 'POST',
 				credentials: 'same-origin',
 				body: formData,
-			}).then(function (res) { return res.json(); });
+			})
+				.then(function (res) { return res.json(); })
+				.then(function (json) {
+					if (json && json.success && json.data && json.data.submission_id) {
+						submissionId = json.data.submission_id;
+						submissionToken = json.data.submission_token || '';
+					}
+					return json;
+				});
 		}
 
 		function savePartialProgress() {
 			syncSubmission(false)
-				.then(function (json) {
-					if (json && json.success && json.data && json.data.submission_id) {
-						submissionId = json.data.submission_id;
-					}
-				})
 				.catch(function () {
 					// Best-effort only — a failed partial save shouldn't
 					// interrupt the visitor's conversation.
 				});
 		}
 
-		function showSubmissionError() {
-			addMessage(i18n.genericError, 'error');
+		function showSubmissionError(serverMessage) {
+			addMessage(serverMessage || i18n.genericError, 'error');
 			var retryBtn = document.createElement('button');
 			retryBtn.type = 'button';
 			retryBtn.className = 'wcw-retry-btn';

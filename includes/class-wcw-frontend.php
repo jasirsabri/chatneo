@@ -126,6 +126,8 @@ class WCW_Frontend {
 				<div id="wcw-chat-messages" aria-live="polite"></div>
 
 				<form id="wcw-chat-form" novalidate>
+					<?php // Honeypot: hidden from people and screen readers; bots that fill every field reveal themselves. ?>
+					<input type="text" id="wcw-hp" name="wcw_hp_field" value="" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden;" />
 					<div class="wcw-chat-input-wrap">
 						<div class="wcw-step-input" data-step="active">
 							<input type="text" id="wcw-input-active" autocomplete="off" disabled />

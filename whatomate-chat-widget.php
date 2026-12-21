@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ChatNeo
  * Description:       A floating, conversational WhatsApp chat widget with a fully generic Route engine — each destination department (Sales, Careers, Support, or anything you define) has its own questions, its own ending (WhatsApp handoff or a direct contact message), and its own optional ERPNext CRM mapping, all configured in the Route Builder without touching code.
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 6.8
  * Requires PHP:      7.4
  * Author:            Consyst Group
@@ -15,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'WCW_VERSION', '2.0.0' );
-define( 'WCW_DB_VERSION', '2.0' );
+define( 'WCW_VERSION', '2.1.0' );
+define( 'WCW_DB_VERSION', '2.1' );
 define( 'WCW_PLUGIN_FILE', __FILE__ );
 define( 'WCW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WCW_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -32,6 +32,7 @@ require_once WCW_PLUGIN_DIR . 'includes/crm/class-wcw-crm-frappe-base.php';
 require_once WCW_PLUGIN_DIR . 'includes/crm/class-wcw-crm-connectors.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-crm.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-access.php';
+require_once WCW_PLUGIN_DIR . 'includes/class-wcw-auto-retry.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-rest.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-admin.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-cache.php';
@@ -71,6 +72,14 @@ function wcw_activate() {
 register_activation_hook( WCW_PLUGIN_FILE, 'wcw_activate' );
 
 /**
+ * Remove the hourly CRM retry job when the plugin is switched off.
+ */
+function wcw_deactivate() {
+	WCW_Auto_Retry::unschedule();
+}
+register_deactivation_hook( WCW_PLUGIN_FILE, 'wcw_deactivate' );
+
+/**
  * Runs on every load: if the plugin was updated by overwriting files
  * (rather than deactivate/reactivate), this re-runs dbDelta so existing
  * installs pick up new tables/columns without losing any previously
@@ -102,6 +111,7 @@ function wcw_init() {
 	$access           = new WCW_Access();
 	new WCW_Admin( $settings_page, $routes_page, $submissions_page, $access );
 	new WCW_REST();
+	new WCW_Auto_Retry();
 	new WCW_Ajax();
 	new WCW_Frontend();
 	new WCW_Cache();

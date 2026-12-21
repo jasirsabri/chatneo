@@ -310,6 +310,8 @@ class WCW_DB {
 			crm_sync_error TEXT NULL,
 			crm_connector VARCHAR(64) NULL,
 			crm_record_id VARCHAR(191) NULL,
+			crm_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+			crm_last_attempt DATETIME NULL,
 			page_url VARCHAR(500) NULL,
 			visited_pages TEXT NULL,
 			ip_address VARCHAR(45) NULL,
@@ -343,7 +345,7 @@ class WCW_DB {
 	public static function upsert_submission( $id, $data ) {
 		global $wpdb;
 
-		$allowed_fields = array( 'route_id', 'route_label', 'name', 'answers', 'final_action_type', 'outcome_message', 'crm_synced', 'crm_sync_error', 'crm_connector', 'crm_record_id', 'page_url', 'visited_pages', 'ip_address', 'user_agent' );
+		$allowed_fields = array( 'route_id', 'route_label', 'name', 'answers', 'final_action_type', 'outcome_message', 'crm_synced', 'crm_sync_error', 'crm_connector', 'crm_record_id', 'crm_attempts', 'crm_last_attempt', 'page_url', 'visited_pages', 'ip_address', 'user_agent' );
 
 		$fields = array();
 
@@ -537,6 +539,23 @@ class WCW_DB {
 	 * Number of submissions that failed to reach the CRM and are still
 	 * unsent — drives the "needs attention" badge on the admin menu.
 	 */
+	/**
+	 * Failed CRM sends that automatic retry may pick up: finished, not
+	 * sent, fewer than $max_attempts tries, created after $since (site
+	 * time). Oldest last attempt first, so nothing starves.
+	 *
+	 * @param int    $max_attempts Stop retrying a row after this many tries.
+	 * @param string $since        Site-time 'Y-m-d H:i:s'; older rows are left alone.
+	 * @param int    $limit        Most rows to return.
+	 * @return object[]
+	 */
+	public static function get_auto_retry_candidates( $max_attempts, $since, $limit = 20 ) {
+		global $wpdb;
+		$table = self::submissions_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name and constant SQL only.
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE " . self::CRM_FAILED_SQL . " AND final_action_type IS NOT NULL AND final_action_type <> '' AND crm_attempts < %d AND created_at >= %s ORDER BY crm_last_attempt ASC, id ASC LIMIT %d", (int) $max_attempts, $since, (int) $limit ) );
+	}
+
 	public static function count_crm_failed() {
 		return self::get_total_submissions_count( '', true );
 	}

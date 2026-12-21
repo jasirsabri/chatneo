@@ -37,6 +37,7 @@ class WCW_Settings {
 			'online_sticker_text' => 'We are online',
 
 			// CRM (ERPNext) integration.
+			'crm_auto_retry'      => 1,
 			'crm_enabled'         => 0,
 			'crm_base_url'        => '',
 			'crm_api_key'         => '',
@@ -204,6 +205,8 @@ class WCW_Settings {
 		$clean['crm_base_url'] = isset( $input['crm_base_url'] )
 			? untrailingslashit( esc_url_raw( trim( $input['crm_base_url'] ) ) )
 			: '';
+
+		$clean['crm_auto_retry'] = isset( $input['crm_auto_retry'] ) ? 1 : 0;
 
 		$clean['crm_api_key'] = isset( $input['crm_api_key'] )
 			? sanitize_text_field( trim( $input['crm_api_key'] ) )
@@ -427,6 +430,28 @@ class WCW_Settings {
 						<td>
 							<input type="password" id="wcw_crm_api_secret" class="regular-text" name="<?php echo esc_attr( $name ); ?>[crm_api_secret]" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( '' !== $settings['crm_api_secret'] ? __( 'Saved. Leave blank to keep it.', 'whatomate-chat-widget' ) : '' ); ?>" />
 							<p class="description"><?php esc_html_e( 'Never shown again after saving. Type a new one only to replace it.', 'whatomate-chat-widget' ); ?></p>
+						</td>
+					</tr>
+
+					<tr>
+						<th scope="row"><?php esc_html_e( 'If a send fails', 'whatomate-chat-widget' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( $name ); ?>[crm_auto_retry]" value="1" <?php checked( 1, $settings['crm_auto_retry'] ); ?> />
+								<?php esc_html_e( 'Try again automatically', 'whatomate-chat-widget' ); ?>
+							</label>
+							<p class="description">
+								<?php
+								echo esc_html(
+									sprintf(
+										/* translators: 1: number of tries, 2: number of days */
+										__( 'Up to %1$d tries within %2$d days of the conversation, waiting longer between each. You can always resend by hand from Submissions.', 'whatomate-chat-widget' ),
+										WCW_Auto_Retry::MAX_ATTEMPTS,
+										WCW_Auto_Retry::MAX_AGE_DAYS
+									)
+								);
+								?>
+							</p>
 						</td>
 					</tr>
 

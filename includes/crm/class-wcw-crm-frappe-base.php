@@ -191,14 +191,24 @@ abstract class WCW_CRM_Frappe_Base implements WCW_CRM_Connector {
 				continue;
 			}
 			$has_default = isset( $f['default'] ) && '' !== (string) $f['default'];
+			$type        = isset( $f['fieldtype'] ) ? (string) $f['fieldtype'] : '';
+			$options     = isset( $f['options'] ) ? (string) $f['options'] : '';
 			$fields[]    = array(
 				'name'      => (string) $f['fieldname'],
 				'label'     => isset( $f['label'] ) ? (string) $f['label'] : (string) $f['fieldname'],
-				'type'      => isset( $f['fieldtype'] ) ? (string) $f['fieldtype'] : '',
+				'type'      => $type,
 				// "Required" here means ChatNeo must send a value: the CRM
 				// demands one and won't fill it in itself.
 				'required'  => ! empty( $f['reqd'] ) && ! $has_default && empty( $f['read_only'] ),
 				'read_only' => ! empty( $f['read_only'] ),
+				// A Select field's allowed values, so the admin can pick
+				// one instead of guessing the exact spelling.
+				'choices'   => 'Select' === $type
+					? array_values( array_filter( array_map( 'trim', preg_split( '/\r\n|\r|\n/', $options ) ), 'strlen' ) )
+					: array(),
+				// A Link field only accepts the name of an existing record
+				// of this type (e.g. "UTM Source").
+				'link_to'   => 'Link' === $type ? $options : '',
 			);
 		}
 

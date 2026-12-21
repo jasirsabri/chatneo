@@ -235,7 +235,7 @@ class WCW_CRM {
 		);
 
 		$result = self::push_submission( $settings, $route, $values );
-		WCW_DB::upsert_submission( $sub->id, self::result_columns( $result ) );
+		WCW_DB::upsert_submission( $sub->id, self::result_columns( $result, isset( $sub->crm_attempts ) ? (int) $sub->crm_attempts : 0 ) );
 
 		return $result;
 	}
@@ -243,14 +243,17 @@ class WCW_CRM {
 	/**
 	 * Submission columns recording a push result.
 	 *
-	 * @param array $result From push_submission().
+	 * @param array $result            From push_submission().
+	 * @param int   $previous_attempts Tries already recorded for this row.
 	 */
-	public static function result_columns( $result ) {
+	public static function result_columns( $result, $previous_attempts = 0 ) {
 		return array(
-			'crm_synced'     => $result['success'] ? 1 : 0,
-			'crm_sync_error' => $result['success'] ? '' : $result['error'],
-			'crm_connector'  => $result['connector'],
-			'crm_record_id'  => $result['success'] ? $result['record_id'] : '',
+			'crm_synced'       => $result['success'] ? 1 : 0,
+			'crm_sync_error'   => $result['success'] ? '' : $result['error'],
+			'crm_connector'    => $result['connector'],
+			'crm_record_id'    => $result['success'] ? $result['record_id'] : '',
+			'crm_attempts'     => (int) $previous_attempts + 1,
+			'crm_last_attempt' => current_time( 'mysql' ),
 		);
 	}
 

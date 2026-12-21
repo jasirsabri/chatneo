@@ -255,6 +255,18 @@ function DetailsModal( { item, onClose, onRetried } ) {
 					</p>
 				) }
 				{ item.status === 'failed' && <p className="wcw-details__error">{ item.crm_error }</p> }
+				{ item.status === 'failed' && item.crm_attempts > 0 && (
+					<p className="wcw-muted">
+						{ sprintf(
+							/* translators: %d: number of tries */
+							_n( 'Tried %d time.', 'Tried %d times.', item.crm_attempts, 'whatomate-chat-widget' ),
+							item.crm_attempts
+						) }{ ' ' }
+						{ item.auto_retry
+							? __( 'ChatNeo will try again by itself.', 'whatomate-chat-widget' )
+							: __( 'No more automatic tries for this one. Resend it by hand once the cause is fixed.', 'whatomate-chat-widget' ) }
+					</p>
+				) }
 				{ item.status !== 'sent' && item.status !== 'failed' && item.retry_blocker && (
 					<p>{ item.retry_blocker }</p>
 				) }

@@ -208,18 +208,28 @@ class WCW_Routes {
 
 			// Fixed values sent with every push regardless of what the
 			// visitor answered — e.g. a CRM that makes "source" mandatory.
-			// Submitted as a textarea, one "fieldname = value" per line.
-			$static_fields = array();
-			$raw_static    = isset( $raw_route['crm']['static_fields'] ) && is_string( $raw_route['crm']['static_fields'] )
-				? $raw_route['crm']['static_fields']
-				: '';
-			foreach ( preg_split( '/\r\n|\r|\n/', $raw_static ) as $line ) {
-				$parts = explode( '=', $line, 2 );
-				if ( 2 !== count( $parts ) ) {
-					continue;
+			// Accepted as { fieldname: value } (Route Builder 2.1+) or as
+			// the older textarea text, one "fieldname = value" per line.
+			$static_pairs = array();
+			$raw_static   = isset( $raw_route['crm']['static_fields'] ) ? $raw_route['crm']['static_fields'] : array();
+			if ( is_string( $raw_static ) ) {
+				foreach ( preg_split( '/\r\n|\r|\n/', $raw_static ) as $line ) {
+					$parts = explode( '=', $line, 2 );
+					if ( 2 === count( $parts ) ) {
+						$static_pairs[] = $parts;
+					}
 				}
-				$field_name  = sanitize_text_field( trim( $parts[0] ) );
-				$field_value = sanitize_text_field( trim( $parts[1] ) );
+			} elseif ( is_array( $raw_static ) ) {
+				foreach ( $raw_static as $field_name => $field_value ) {
+					if ( is_scalar( $field_value ) ) {
+						$static_pairs[] = array( (string) $field_name, (string) $field_value );
+					}
+				}
+			}
+			$static_fields = array();
+			foreach ( $static_pairs as $pair ) {
+				$field_name  = sanitize_text_field( trim( $pair[0] ) );
+				$field_value = sanitize_text_field( trim( $pair[1] ) );
 				if ( '' !== $field_name && '' !== $field_value ) {
 					$static_fields[ $field_name ] = $field_value;
 				}

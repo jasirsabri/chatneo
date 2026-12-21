@@ -16,6 +16,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WCW_Ajax {
 
+	/** New conversations one visitor (IP) may start per window. Filter: wcw_rate_limit. */
+	const RATE_MAX    = 10;
+	const RATE_WINDOW = 600;
+
 	public function __construct() {
 		add_action( 'wp_ajax_wcw_submit_route', array( $this, 'handle_submission' ) );
 		add_action( 'wp_ajax_nopriv_wcw_submit_route', array( $this, 'handle_submission' ) );
@@ -24,7 +28,14 @@ class WCW_Ajax {
 	public function handle_submission() {
 		check_ajax_referer( 'wcw_frontend_nonce', 'nonce' );
 
+		// Honeypot: a field people never see. Bots that fill every input
+		// get a normal-looking reply and nothing is saved.
+		if ( ! empty( $_POST['wcw_hp'] ) ) {
+			wp_send_json_success( array( 'submission_id' => 0 ) );
+		}
+
 		$submission_id = isset( $_POST['submission_id'] ) ? absint( $_POST['submission_id'] ) : 0;
+		$token         = isset( $_POST['submission_token'] ) ? sanitize_text_field( wp_unslash( $_POST['submission_token'] ) ) : '';
 		$route_id      = isset( $_POST['route_id'] ) ? sanitize_key( wp_unslash( $_POST['route_id'] ) ) : '';
 		$name          = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
 		$is_final      = ! empty( $_POST['is_final'] );
@@ -88,6 +99,34 @@ class WCW_Ajax {
 			wp_send_json_error( array( 'errors' => $errors ), 400 );
 		}
 
+		// A browser may only continue its own conversation: the id must
+		// come with the token we handed out when the row was created.
+		// Anything else starts a fresh row rather than touching another.
+		$existing = null;
+		if ( $submission_id > 0 ) {
+			$existing = self::token_is_valid( $submission_id, $token ) ? WCW_DB::get_submission( $submission_id ) : null;
+			if ( null === $existing ) {
+				$submission_id = 0;
+			}
+		}
+
+		// A finished conversation is never changed again, and never sent
+		// to the CRM twice (e.g. when a visitor taps "Try again" after a
+		// network hiccup that hid a success).
+		$already_finished = $existing && ! empty( $existing->final_action_type );
+		if ( $already_finished && ! $is_final ) {
+			wp_send_json_success(
+				array(
+					'submission_id'    => (int) $existing->id,
+					'submission_token' => self::token_for( (int) $existing->id ),
+				)
+			);
+		}
+
+		if ( 0 === $submission_id && ! $this->within_rate_limit() ) {
+			wp_send_json_error( array( 'errors' => array( 'general' => __( 'Too many chats from your connection just now. Please wait a few minutes and try again.', 'whatomate-chat-widget' ) ) ), 429 );
+		}
+
 		$settings = WCW_Settings::get_settings();
 
 		$submission_data = array(
@@ -138,14 +177,21 @@ class WCW_Ajax {
 
 			// CRM push — only for routes that opt in, only on the final
 			// call, and never blocks the visitor's outcome either way.
-			if ( WCW_CRM::is_configured_for_route( $settings, $route ) ) {
+			if ( ! $already_finished && WCW_CRM::is_configured_for_route( $settings, $route ) ) {
 				$crm_values = array_merge(
 					array( 'name' => $name, 'label' => $route['label'] ),
 					$clean_answers
 				);
 				$crm_result      = WCW_CRM::push_submission( $settings, $route, $crm_values );
-				$submission_data = array_merge( $submission_data, WCW_CRM::result_columns( $crm_result ) );
+				$submission_data = array_merge( $submission_data, WCW_CRM::result_columns( $crm_result, $existing ? (int) $existing->crm_attempts : 0 ) );
 			}
+		}
+
+		if ( $already_finished ) {
+			// Give the visitor their outcome again; leave the row as it was.
+			$response['submission_id']    = (int) $existing->id;
+			$response['submission_token'] = self::token_for( (int) $existing->id );
+			wp_send_json_success( $response );
 		}
 
 		$saved_id = WCW_DB::upsert_submission( $submission_id, $submission_data );
@@ -154,9 +200,66 @@ class WCW_Ajax {
 			wp_send_json_error( array( 'errors' => array( 'general' => __( 'Could not save your details. Please try again.', 'whatomate-chat-widget' ) ) ), 500 );
 		}
 
-		$response['submission_id'] = $saved_id;
+		$response['submission_id']    = $saved_id;
+		$response['submission_token'] = self::token_for( (int) $saved_id );
 
 		wp_send_json_success( $response );
+	}
+
+	/**
+	 * Secret proof that a browser started submission $id. Derived from the
+	 * site's salts, so nothing extra is stored.
+	 *
+	 * @param int $id Submission id.
+	 */
+	public static function token_for( $id ) {
+		return hash_hmac( 'sha256', 'wcw-submission-' . (int) $id, wp_salt( 'nonce' ) );
+	}
+
+	public static function token_is_valid( $id, $token ) {
+		return is_string( $token ) && '' !== $token && hash_equals( self::token_for( $id ), $token );
+	}
+
+	/**
+	 * Count a new conversation against this visitor's allowance.
+	 * Keyed on REMOTE_ADDR only: forwarded-for headers are easy to fake.
+	 * Sites behind a proxy or CDN can supply the real visitor address via
+	 * the wcw_rate_limit_ip filter, or change the limits with wcw_rate_limit.
+	 *
+	 * @return bool False when over the limit.
+	 */
+	private function within_rate_limit() {
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$ip = (string) apply_filters( 'wcw_rate_limit_ip', $ip );
+		if ( '' === $ip ) {
+			return true;
+		}
+
+		$limit = apply_filters(
+			'wcw_rate_limit',
+			array(
+				'max'    => self::RATE_MAX,
+				'window' => self::RATE_WINDOW,
+			)
+		);
+		$max    = isset( $limit['max'] ) ? (int) $limit['max'] : self::RATE_MAX;
+		$window = isset( $limit['window'] ) ? max( 60, (int) $limit['window'] ) : self::RATE_WINDOW;
+		if ( $max < 1 ) {
+			return true; // Limit switched off.
+		}
+
+		$key   = 'wcw_rl_' . md5( $ip );
+		$state = get_transient( $key );
+		$now   = time();
+		if ( ! is_array( $state ) || $state['start'] + $window <= $now ) {
+			$state = array( 'start' => $now, 'count' => 0 );
+		}
+		if ( $state['count'] >= $max ) {
+			return false;
+		}
+		++$state['count'];
+		set_transient( $key, $state, $state['start'] + $window - $now );
+		return true;
 	}
 
 	/**
