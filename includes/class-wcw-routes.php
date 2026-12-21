@@ -187,6 +187,10 @@ class WCW_Routes {
 
 			$crm_enabled  = ! empty( $raw_route['crm']['enabled'] );
 			$crm_doctype  = isset( $raw_route['crm']['doctype'] ) ? sanitize_text_field( trim( $raw_route['crm']['doctype'] ) ) : '';
+			$crm_connector = isset( $raw_route['crm']['connector'] ) ? sanitize_key( $raw_route['crm']['connector'] ) : '';
+			if ( null === WCW_CRM::get_connector( $crm_connector ) ) {
+				$crm_connector = WCW_CRM::route_connector_id( array( 'crm' => array( 'doctype' => $crm_doctype ) ) );
+			}
 			$crm_owner    = isset( $raw_route['crm']['lead_owner'] ) ? sanitize_text_field( trim( $raw_route['crm']['lead_owner'] ) ) : '';
 			$field_map    = array();
 			$raw_field_map = isset( $raw_route['crm']['field_map'] ) && is_array( $raw_route['crm']['field_map'] ) ? $raw_route['crm']['field_map'] : array();
@@ -195,7 +199,7 @@ class WCW_Routes {
 			// this route (name, label, and this route's current question
 			// keys) — prevents stale mappings from lingering after a
 			// question is renamed or removed.
-			$valid_map_keys = array_merge( array( 'name', 'label' ), $used_qkeys );
+			$valid_map_keys = array_merge( array( 'name', 'first_name', 'last_name', 'label' ), $used_qkeys );
 			foreach ( $valid_map_keys as $map_key ) {
 				if ( isset( $raw_field_map[ $map_key ] ) && '' !== trim( $raw_field_map[ $map_key ] ) ) {
 					$field_map[ $map_key ] = sanitize_text_field( trim( $raw_field_map[ $map_key ] ) );
@@ -228,6 +232,7 @@ class WCW_Routes {
 				'final_action' => $final_action,
 				'crm'          => array(
 					'enabled'       => $crm_enabled,
+					'connector'     => $crm_connector,
 					'doctype'       => $crm_doctype,
 					'lead_owner'    => $crm_owner,
 					'field_map'     => $field_map,

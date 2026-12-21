@@ -1,14 +1,12 @@
 <?php
 /**
- * Pushes a completed submission to an ERPNext (Frappe) instance via its
- * REST API, using token-based authentication
- * (Authorization: token api_key:api_secret).
+ * CRM facade used by the rest of the plugin. Builds the payload from a
+ * route's own mapping, then hands it to the route's connector (ERPNext CRM,
+ * Frappe CRM, or one registered later via the `wcw_crm_connectors` filter).
  *
- * The ERPNext connection itself (base URL, API key/secret) is one shared
- * setting — it's the same instance either way. What's generic per-route is
- * *which DocType* a given route creates and *which fields* its answers map
- * to, since e.g. a Sales route might create a "Lead" while a Careers route
- * creates a "Job Applicant" with an entirely different field shape.
+ * The connection itself (base URL, API key/secret) is one shared setting.
+ * What's per-route is *which CRM*, *which record type* it creates and
+ * *which fields* its answers map to.
  *
  * @package Whatomate_Chat_Widget
  */
@@ -19,104 +17,167 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WCW_CRM {
 
+	const DEFAULT_CONNECTOR = 'erpnext_crm';
+
 	/**
-	 * Whether the shared ERPNext connection is configured at all.
+	 * @var WCW_CRM_Connector[]|null
+	 */
+	private static $connectors = null;
+
+	/**
+	 * All registered connectors, keyed by id.
+	 *
+	 * @return WCW_CRM_Connector[]
+	 */
+	public static function connectors() {
+		if ( null === self::$connectors ) {
+			$list = array( new WCW_CRM_ERPNext(), new WCW_CRM_Frappe_CRM() );
+
+			/**
+			 * Add CRM connectors. Each must implement WCW_CRM_Connector.
+			 *
+			 * @param WCW_CRM_Connector[] $list Connectors.
+			 */
+			$list = apply_filters( 'wcw_crm_connectors', $list );
+
+			self::$connectors = array();
+			foreach ( (array) $list as $connector ) {
+				if ( $connector instanceof WCW_CRM_Connector ) {
+					self::$connectors[ $connector->id() ] = $connector;
+				}
+			}
+		}
+		return self::$connectors;
+	}
+
+	/**
+	 * Forget the connector list (tests, or after a plugin adds one late).
+	 */
+	public static function reset_connectors() {
+		self::$connectors = null;
+	}
+
+	/**
+	 * @param string $id Connector id.
+	 * @return WCW_CRM_Connector|null
+	 */
+	public static function get_connector( $id ) {
+		$all = self::connectors();
+		return isset( $all[ $id ] ) ? $all[ $id ] : null;
+	}
+
+	/**
+	 * Which connector a route uses. Routes saved before connectors existed
+	 * have none set: a `CRM …` DocType (CRM Lead, CRM Deal) belongs to
+	 * Frappe CRM, anything else to ERPNext CRM, which is what they were
+	 * already sending to.
+	 *
+	 * @param array $route A route from WCW_Routes::get_routes().
+	 */
+	public static function route_connector_id( $route ) {
+		$id = isset( $route['crm']['connector'] ) ? (string) $route['crm']['connector'] : '';
+		if ( '' !== $id && null !== self::get_connector( $id ) ) {
+			return $id;
+		}
+		$doctype = isset( $route['crm']['doctype'] ) ? (string) $route['crm']['doctype'] : '';
+		if ( 0 === strpos( $doctype, 'CRM ' ) && null !== self::get_connector( 'frappe_crm' ) ) {
+			return 'frappe_crm';
+		}
+		return self::DEFAULT_CONNECTOR;
+	}
+
+	/**
+	 * The record type (DocType) a route creates.
+	 *
+	 * @param array $route A route.
+	 */
+	public static function route_record_type( $route ) {
+		$doctype = isset( $route['crm']['doctype'] ) ? trim( (string) $route['crm']['doctype'] ) : '';
+		if ( '' !== $doctype ) {
+			return $doctype;
+		}
+		$connector = self::get_connector( self::route_connector_id( $route ) );
+		return $connector ? $connector->default_record_type() : '';
+	}
+
+	/**
+	 * Whether the shared connection is configured at all (used by the
+	 * Overview's setup checklist).
 	 *
 	 * @param array $settings Result of WCW_Settings::get_settings().
 	 */
 	public static function is_connected( $settings ) {
-		return '' !== $settings['crm_base_url']
-			&& '' !== $settings['crm_api_key']
-			&& '' !== $settings['crm_api_secret'];
+		$connector = self::get_connector( self::DEFAULT_CONNECTOR );
+		return $connector ? $connector->is_connected( $settings ) : false;
 	}
 
 	/**
-	 * Whether a specific route is set up to push to the CRM: the shared
-	 * connection must be configured, and the route itself must have CRM
-	 * enabled with a DocType set.
+	 * Whether a route is set up to send to its CRM: CRM switched on for the
+	 * route, a record type known, and that connector's connection filled in.
 	 *
 	 * @param array $settings Result of WCW_Settings::get_settings().
-	 * @param array $route    A route from WCW_Routes::get_routes().
+	 * @param array $route    A route.
 	 */
 	public static function is_configured_for_route( $settings, $route ) {
-		return self::is_connected( $settings )
-			&& ! empty( $route['crm']['enabled'] )
-			&& '' !== trim( (string) $route['crm']['doctype'] );
+		if ( empty( $route['crm']['enabled'] ) ) {
+			return false;
+		}
+		$connector = self::get_connector( self::route_connector_id( $route ) );
+		return $connector && '' !== self::route_record_type( $route ) && $connector->is_connected( $settings );
 	}
 
 	/**
-	 * Push one submission's data to ERPNext, using the given route's own
-	 * DocType and field mapping.
+	 * Send one finished conversation to the route's CRM.
 	 *
 	 * @param array $settings Result of WCW_Settings::get_settings().
-	 * @param array $route    A route from WCW_Routes::get_routes() — provides
-	 *                        crm.doctype and crm.field_map.
-	 * @param array $values   Associative array keyed by field name — always
-	 *                        includes 'name' and 'label' (the route's own
-	 *                        label), plus whatever question keys that route
-	 *                        defines (e.g. 'phone', 'email', 'requirement').
+	 * @param array $route    A route.
+	 * @param array $values   'name', 'label' and the route's question keys.
 	 * @return array {
-	 *     @type bool   $success Whether the push succeeded (2xx response).
-	 *     @type string $error   Human-readable error, empty on success.
+	 *     @type bool   $success
+	 *     @type string $error      Empty on success.
+	 *     @type string $connector  Connector id used.
+	 *     @type string $record_id  ID the CRM gave the new record ('' if unknown).
 	 * }
 	 */
 	public static function push_submission( $settings, $route, $values ) {
-		$payload = self::build_payload( $route, $values );
+		$connector_id = self::route_connector_id( $route );
+		$connector    = self::get_connector( $connector_id );
 
-		$endpoint = $settings['crm_base_url'] . '/api/resource/' . rawurlencode( $route['crm']['doctype'] );
-
-		$response = wp_remote_post(
-			$endpoint,
-			array(
-				'timeout' => 10,
-				'headers' => array(
-					'Authorization' => 'token ' . $settings['crm_api_key'] . ':' . $settings['crm_api_secret'],
-					'Content-Type'  => 'application/json',
-					'Accept'        => 'application/json',
-				),
-				'body'    => wp_json_encode( $payload ),
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
+		if ( ! $connector ) {
 			return array(
-				'success' => false,
-				'error'   => $response->get_error_message(),
+				'success'   => false,
+				'error'     => __( 'The CRM this route sends to is not available.', 'whatomate-chat-widget' ),
+				'connector' => $connector_id,
+				'record_id' => '',
 			);
 		}
 
-		$code = wp_remote_retrieve_response_code( $response );
-
-		if ( $code >= 200 && $code < 300 ) {
-			return array(
-				'success' => true,
-				'error'   => '',
-			);
-		}
-
-		$body    = wp_remote_retrieve_body( $response );
-		$decoded = json_decode( $body, true );
-
-		// ERPNext typically returns a descriptive message in `exception` or
-		// `_server_messages` on error — fall back to a raw body snippet if
-		// the shape doesn't match what's expected.
-		$error_detail = '';
-		if ( is_array( $decoded ) ) {
-			if ( ! empty( $decoded['exception'] ) ) {
-				$error_detail = $decoded['exception'];
-			} elseif ( ! empty( $decoded['message'] ) ) {
-				$error_detail = is_string( $decoded['message'] ) ? $decoded['message'] : wp_json_encode( $decoded['message'] );
-			}
-		}
-		if ( '' === $error_detail ) {
-			$error_detail = substr( $body, 0, 300 );
-		}
+		$result = $connector->create_record( $settings, self::route_record_type( $route ), self::build_payload( $route, $values ) );
 
 		return array(
-			'success' => false,
-			/* translators: 1: HTTP status code, 2: error detail from the CRM */
-			'error'   => sprintf( __( 'HTTP %1$d: %2$s', 'whatomate-chat-widget' ), $code, $error_detail ),
+			'success'   => ! empty( $result['success'] ),
+			'error'     => isset( $result['error'] ) ? (string) $result['error'] : '',
+			'connector' => $connector_id,
+			'record_id' => isset( $result['record_id'] ) ? (string) $result['record_id'] : '',
 		);
+	}
+
+	/**
+	 * Link to a submission's record in its CRM, or ''.
+	 *
+	 * @param array  $settings  Result of WCW_Settings::get_settings().
+	 * @param object $sub       A wcw_submissions row.
+	 */
+	public static function submission_record_url( $settings, $sub ) {
+		if ( empty( $sub->crm_record_id ) || empty( $sub->crm_connector ) ) {
+			return '';
+		}
+		$connector = self::get_connector( $sub->crm_connector );
+		$route     = WCW_Routes::get_route( $sub->route_id );
+		if ( ! $connector || null === $route ) {
+			return '';
+		}
+		return $connector->record_url( $settings, self::route_record_type( $route ), $sub->crm_record_id );
 	}
 
 	/**
@@ -146,8 +207,8 @@ class WCW_CRM {
 	}
 
 	/**
-	 * Re-send one stored submission to the CRM using the route's *current*
-	 * mapping (so a mapping fix applies to earlier failures), and record
+	 * Re-send one stored submission using the route's *current* mapping and
+	 * connector (so a mapping fix applies to earlier failures), and record
 	 * the outcome on the row.
 	 *
 	 * @param object $sub A row from the wcw_submissions table.
@@ -174,87 +235,78 @@ class WCW_CRM {
 		);
 
 		$result = self::push_submission( $settings, $route, $values );
-
-		WCW_DB::upsert_submission(
-			$sub->id,
-			array(
-				'crm_synced'     => $result['success'] ? 1 : 0,
-				'crm_sync_error' => $result['success'] ? '' : $result['error'],
-			)
-		);
+		WCW_DB::upsert_submission( $sub->id, self::result_columns( $result ) );
 
 		return $result;
 	}
 
 	/**
-	 * Check that the ERPNext connection works, without creating anything:
-	 * asks Frappe which user the API key belongs to.
+	 * Submission columns recording a push result.
 	 *
-	 * @param string $base_url   ERPNext base URL, no trailing slash.
-	 * @param string $api_key    API key.
-	 * @param string $api_secret API secret.
-	 * @return array { success: bool, message: string }
+	 * @param array $result From push_submission().
 	 */
-	public static function test_connection( $base_url, $api_key, $api_secret ) {
-		if ( '' === $base_url || '' === $api_key || '' === $api_secret ) {
-			return array(
-				'success' => false,
-				'message' => __( 'Fill in the base URL, API key and API secret first.', 'whatomate-chat-widget' ),
-			);
-		}
-
-		$response = wp_remote_get(
-			$base_url . '/api/method/frappe.auth.get_logged_user',
-			array(
-				'timeout' => 10,
-				'headers' => array(
-					'Authorization' => 'token ' . $api_key . ':' . $api_secret,
-					'Accept'        => 'application/json',
-				),
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return array(
-				'success' => false,
-				/* translators: %s: network error message */
-				'message' => sprintf( __( 'Could not reach ERPNext: %s', 'whatomate-chat-widget' ), $response->get_error_message() ),
-			);
-		}
-
-		$code    = wp_remote_retrieve_response_code( $response );
-		$decoded = json_decode( wp_remote_retrieve_body( $response ), true );
-
-		if ( 200 === $code && is_array( $decoded ) && ! empty( $decoded['message'] ) && is_string( $decoded['message'] ) ) {
-			return array(
-				'success' => true,
-				/* translators: %s: ERPNext user the API key belongs to */
-				'message' => sprintf( __( 'Connected. ERPNext recognises this key as %s.', 'whatomate-chat-widget' ), $decoded['message'] ),
-			);
-		}
-
-		if ( 401 === $code || 403 === $code ) {
-			return array(
-				'success' => false,
-				/* translators: %d: HTTP status code */
-				'message' => sprintf( __( 'ERPNext rejected the API key or secret (HTTP %d).', 'whatomate-chat-widget' ), $code ),
-			);
-		}
-
+	public static function result_columns( $result ) {
 		return array(
-			'success' => false,
-			/* translators: %d: HTTP status code */
-			'message' => sprintf( __( 'Unexpected response from ERPNext (HTTP %d). Check the base URL.', 'whatomate-chat-widget' ), $code ),
+			'crm_synced'     => $result['success'] ? 1 : 0,
+			'crm_sync_error' => $result['success'] ? '' : $result['error'],
+			'crm_connector'  => $result['connector'],
+			'crm_record_id'  => $result['success'] ? $result['record_id'] : '',
 		);
 	}
 
 	/**
-	 * Build the JSON payload using this route's own field mapping. Only
-	 * mapped (non-blank) fields are included, so an unmapped field is
-	 * simply omitted rather than sent under a guessed name.
+	 * Check the shared connection without creating anything (Settings page).
+	 */
+	public static function test_connection( $base_url, $api_key, $api_secret ) {
+		$connector = self::get_connector( self::DEFAULT_CONNECTOR );
+		return $connector->test_connection(
+			array(
+				'crm_base_url'   => $base_url,
+				'crm_api_key'    => $api_key,
+				'crm_api_secret' => $api_secret,
+			)
+		);
+	}
+
+	/**
+	 * Split a full name into first and last name, for CRMs that require a
+	 * first name (Frappe CRM). "Mary Ann Smith" → "Mary Ann" / "Smith";
+	 * a single word is all first name.
+	 *
+	 * @param string $name Full name as the visitor typed it.
+	 * @return array { first_name, last_name }
+	 */
+	public static function split_name( $name ) {
+		$parts = preg_split( '/\s+/', trim( (string) $name ) );
+		$parts = array_values( array_filter( $parts, 'strlen' ) );
+		if ( count( $parts ) < 2 ) {
+			return array(
+				'first_name' => isset( $parts[0] ) ? $parts[0] : '',
+				'last_name'  => '',
+			);
+		}
+		$last = array_pop( $parts );
+		return array(
+			'first_name' => implode( ' ', $parts ),
+			'last_name'  => $last,
+		);
+	}
+
+	/**
+	 * Build the payload using this route's own field mapping. Only mapped
+	 * (non-blank) fields are included, so an unmapped field is simply
+	 * omitted rather than sent under a guessed name.
+	 *
+	 * Besides 'name', 'label' and the route's question keys, the mapping can
+	 * use 'first_name' and 'last_name', derived from the visitor's name
+	 * (unless the route asks its own question with that key).
 	 */
 	private static function build_payload( $route, $values ) {
 		$field_map = isset( $route['crm']['field_map'] ) && is_array( $route['crm']['field_map'] ) ? $route['crm']['field_map'] : array();
+
+		if ( isset( $values['name'] ) ) {
+			$values = array_merge( self::split_name( $values['name'] ), $values );
+		}
 
 		$payload = array();
 

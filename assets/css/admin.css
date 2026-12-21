@@ -68,54 +68,6 @@
 	}
 }
 
-/* ---------- Submissions ---------- */
-
-@media (max-width: 782px) {
-	/* Turn each row into a stacked "card": every cell becomes a labeled
-	   block instead of a table column, using the data-label attribute
-	   already output by the PHP template. */
-	.wcw-responsive-table thead {
-		display: none;
-	}
-
-	.wcw-responsive-table,
-	.wcw-responsive-table tbody,
-	.wcw-responsive-table tr,
-	.wcw-responsive-table td,
-	.wcw-responsive-table th {
-		display: block;
-		width: 100% !important;
-	}
-
-	.wcw-responsive-table tr {
-		margin-bottom: 12px;
-		border: 1px solid #dcdcde;
-		border-radius: 4px;
-		padding: 8px 12px;
-	}
-
-	.wcw-responsive-table td,
-	.wcw-responsive-table th.check-column {
-		border: none;
-		padding: 6px 0;
-	}
-
-	.wcw-responsive-table td[data-label]::before {
-		content: attr(data-label);
-		display: block;
-		font-weight: 600;
-		font-size: 11px;
-		text-transform: uppercase;
-		color: #666;
-		margin-bottom: 2px;
-	}
-
-	.wcw-bulk-actions-bar {
-		display: flex;
-		flex-wrap: wrap;
-	}
-}
-
 /* ---------- 1.11: Settings ---------- */
 
 .wcw-colour-pair {
@@ -137,59 +89,130 @@
 	color: #b32d2e;
 }
 
-/* ---------- 1.11: Submissions status ---------- */
+/* ---------- 2.0: Overview ---------- */
 
-/* Status is spelled out in words; colour only reinforces it. */
-.wcw-status {
-	display: inline-block;
-	padding: 1px 8px;
-	border-radius: 10px;
-	background: #f0f0f1;
-	color: #3c434a;
-	font-size: 12px;
-	line-height: 1.6;
-	white-space: nowrap;
+.wcw-attention {
+	margin: 16px 0;
+	padding: 12px 16px;
+	border-left: 4px solid #00a32a;
+	background: #fff;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
 }
 
-.wcw-status-ok {
-	background: #edfaef;
-	color: #007017;
+.wcw-attention.is-error {
+	border-left-color: #d63638;
 }
 
-.wcw-status-error {
-	background: #fcf0f1;
-	color: #b32d2e;
+.wcw-attention p {
+	margin: 0.4em 0;
 }
 
-.wcw-crm-error {
-	display: block;
-	margin-top: 4px;
-	font-size: 12px;
-	color: #50575e;
-	overflow-wrap: anywhere;
+.wcw-overview-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	gap: 16px;
+	align-items: start;
 }
 
-.wcw-answer-key {
+.wcw-panel {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	padding: 4px 16px 12px;
+}
+
+.wcw-panel h2 {
+	font-size: 14px;
+	margin: 12px 0;
+}
+
+.wcw-stats {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	gap: 8px;
+	margin: 0;
+}
+
+.wcw-stats > div {
+	border: 1px solid #f0f0f1;
+	padding: 8px 12px;
+}
+
+.wcw-stats dt {
 	color: #646970;
 }
 
-.wcw-submissions-wrap .wcw-col-answers {
-	width: 30%;
+.wcw-stats dd {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 600;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
 }
 
-.wcw-submissions-wrap .wcw-col-crm {
-	width: 22%;
+.wcw-steps {
+	margin: 0;
 }
 
-/* Row actions are hover-revealed in core lists; keep them reachable on touch. */
-@media (max-width: 782px) {
-	.wcw-submissions-wrap .row-actions {
-		position: static;
-		left: auto;
-	}
+.wcw-step {
+	display: grid;
+	grid-template-columns: 22px 1fr auto;
+	gap: 10px;
+	align-items: start;
+	margin: 0;
+	padding: 10px 0;
+	border-top: 1px solid #f0f0f1;
+}
 
-	.wcw-submissions-wrap .wcw-col-answers,
-	.wcw-submissions-wrap .wcw-col-crm {
-		width: 100%;
-	}
+.wcw-step:first-child {
+	border-top: 0;
+}
+
+.wcw-step__mark {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	border: 2px solid #8c8f94;
+	box-sizing: border-box;
+	color: #fff;
+	font-size: 12px;
+	line-height: 16px;
+	text-align: center;
+}
+
+.wcw-step.is-done .wcw-step__mark {
+	background: #00a32a;
+	border-color: #00a32a;
+}
+
+.wcw-step__detail {
+	display: block;
+	color: #646970;
+	overflow-wrap: anywhere;
+}
+
+.wcw-step__state {
+	white-space: nowrap;
+}
+
+/* ---------- 2.0: Access ---------- */
+
+.wcw-access-table {
+	max-width: 900px;
+}
+
+.wcw-access-table th .description {
+	display: block;
+	font-weight: 400;
+}
+
+.wcw-access-table td {
+	vertical-align: middle;
+}
+
+/* ---------- 2.0: Route Builder CRM ---------- */
+
+.wcw-crm-target label {
+	display: inline-block;
+	margin-right: 16px;
+	vertical-align: top;
 }

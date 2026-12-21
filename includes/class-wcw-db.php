@@ -308,6 +308,8 @@ class WCW_DB {
 			outcome_message TEXT NULL,
 			crm_synced TINYINT(1) NOT NULL DEFAULT 0,
 			crm_sync_error TEXT NULL,
+			crm_connector VARCHAR(64) NULL,
+			crm_record_id VARCHAR(191) NULL,
 			page_url VARCHAR(500) NULL,
 			visited_pages TEXT NULL,
 			ip_address VARCHAR(45) NULL,
@@ -341,7 +343,7 @@ class WCW_DB {
 	public static function upsert_submission( $id, $data ) {
 		global $wpdb;
 
-		$allowed_fields = array( 'route_id', 'route_label', 'name', 'answers', 'final_action_type', 'outcome_message', 'crm_synced', 'crm_sync_error', 'page_url', 'visited_pages', 'ip_address', 'user_agent' );
+		$allowed_fields = array( 'route_id', 'route_label', 'name', 'answers', 'final_action_type', 'outcome_message', 'crm_synced', 'crm_sync_error', 'crm_connector', 'crm_record_id', 'page_url', 'visited_pages', 'ip_address', 'user_agent' );
 
 		$fields = array();
 
@@ -393,24 +395,121 @@ class WCW_DB {
 	const CRM_FAILED_SQL = "crm_synced = 0 AND crm_sync_error IS NOT NULL AND crm_sync_error <> ''";
 
 	/**
-	 * Build a prepared WHERE clause from the Submissions page filters.
+	 * Status filter values and the SQL condition each one stands for.
+	 * Every submission falls into exactly one of these.
+	 */
+	public static function status_conditions() {
+		$finished = "final_action_type IS NOT NULL AND final_action_type <> ''";
+		return array(
+			'sent'       => 'crm_synced = 1',
+			'failed'     => self::CRM_FAILED_SQL,
+			'not_set_up' => "$finished AND crm_synced = 0 AND (crm_sync_error IS NULL OR crm_sync_error = '')",
+			'unfinished' => "(final_action_type IS NULL OR final_action_type = '') AND crm_synced = 0 AND (crm_sync_error IS NULL OR crm_sync_error = '')",
+		);
+	}
+
+	/**
+	 * Normalise query arguments for the submissions list.
 	 *
-	 * @param string $route_id   Route slug to filter by; '' for all.
-	 * @param bool   $crm_failed Only rows whose CRM push failed.
+	 * @param array $args {
+	 *     @type string $route    Route id, '' for all.
+	 *     @type string $status   One of status_conditions() keys, '' for all.
+	 *     @type string $search   Matched against name and answers.
+	 *     @type string $orderby  'date' or 'name'.
+	 *     @type string $order    'asc' or 'desc'.
+	 *     @type int    $per_page Rows per page (1–100).
+	 *     @type int    $page     1-based page.
+	 * }
+	 */
+	private static function normalise_query_args( $args ) {
+		$args = wp_parse_args(
+			$args,
+			array(
+				'route'    => '',
+				'status'   => '',
+				'search'   => '',
+				'orderby'  => 'date',
+				'order'    => 'desc',
+				'per_page' => 20,
+				'page'     => 1,
+			)
+		);
+
+		$args['status']   = array_key_exists( (string) $args['status'], self::status_conditions() ) ? (string) $args['status'] : '';
+		$args['orderby']  = 'name' === $args['orderby'] ? 'name' : 'created_at';
+		$args['order']    = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
+		$args['per_page'] = max( 1, min( 100, (int) $args['per_page'] ) );
+		$args['page']     = max( 1, (int) $args['page'] );
+		$args['search']   = trim( (string) $args['search'] );
+		$args['route']    = (string) $args['route'];
+
+		return $args;
+	}
+
+	/**
+	 * Build a prepared WHERE clause.
+	 *
+	 * @param array $args Normalised args.
 	 * @return string Either '' or ' WHERE …', already prepared.
 	 */
-	private static function submissions_where( $route_id, $crm_failed ) {
+	private static function where_clause( $args ) {
 		global $wpdb;
 		$conditions = array();
 
-		if ( '' !== $route_id ) {
-			$conditions[] = $wpdb->prepare( 'route_id = %s', $route_id );
+		if ( '' !== $args['route'] ) {
+			$conditions[] = $wpdb->prepare( 'route_id = %s', $args['route'] );
 		}
-		if ( $crm_failed ) {
-			$conditions[] = self::CRM_FAILED_SQL;
+		if ( '' !== $args['status'] ) {
+			$all          = self::status_conditions();
+			$conditions[] = '(' . $all[ $args['status'] ] . ')';
+		}
+		if ( '' !== $args['search'] ) {
+			$like         = '%' . $wpdb->esc_like( $args['search'] ) . '%';
+			$conditions[] = $wpdb->prepare( '(name LIKE %s OR answers LIKE %s)', $like, $like );
 		}
 
 		return empty( $conditions ) ? '' : ' WHERE ' . implode( ' AND ', $conditions );
+	}
+
+	/**
+	 * One page of submissions plus the total matching the filters.
+	 *
+	 * @param array $args See normalise_query_args().
+	 * @return array { rows: object[], total: int }
+	 */
+	public static function query_submissions( $args ) {
+		global $wpdb;
+		$args  = self::normalise_query_args( $args );
+		$table = self::submissions_table_name();
+		$where = self::where_clause( $args );
+
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table$where" );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM $table$where ORDER BY {$args['orderby']} {$args['order']}, id {$args['order']} LIMIT %d OFFSET %d",
+				$args['per_page'],
+				( $args['page'] - 1 ) * $args['per_page']
+			)
+		);
+
+		return array(
+			'rows'  => is_array( $rows ) ? $rows : array(),
+			'total' => $total,
+		);
+	}
+
+	/**
+	 * Every submission matching the filters (no paging), for CSV export.
+	 *
+	 * @param array $args See normalise_query_args(); paging is ignored.
+	 */
+	public static function query_all_submissions( $args ) {
+		global $wpdb;
+		$args  = self::normalise_query_args( $args );
+		$table = self::submissions_table_name();
+		$where = self::where_clause( $args );
+
+		return $wpdb->get_results( "SELECT * FROM $table$where ORDER BY {$args['orderby']} {$args['order']}, id {$args['order']}" );
 	}
 
 	/**
@@ -422,7 +521,14 @@ class WCW_DB {
 	public static function get_total_submissions_count( $route_id = '', $crm_failed = false ) {
 		global $wpdb;
 		$table = self::submissions_table_name();
-		$where = self::submissions_where( $route_id, $crm_failed );
+		$where = self::where_clause(
+			self::normalise_query_args(
+				array(
+					'route'  => $route_id,
+					'status' => $crm_failed ? 'failed' : '',
+				)
+			)
+		);
 
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table$where" );
 	}
@@ -436,40 +542,33 @@ class WCW_DB {
 	}
 
 	/**
-	 * Fetch a page of submissions, newest first, optionally filtered.
+	 * Counts for the Overview, for submissions created at or after a time.
 	 *
-	 * @param int    $per_page   Rows per page.
-	 * @param int    $offset     Row offset.
-	 * @param string $route_id   Optional route slug to filter by; '' for all.
-	 * @param bool   $crm_failed Only rows whose CRM push failed.
+	 * @param string $since Site-time MySQL datetime.
+	 * @return array { started, finished, sent, failed }
 	 */
-	public static function get_submissions( $per_page = 20, $offset = 0, $route_id = '', $crm_failed = false ) {
+	public static function stats_since( $since ) {
 		global $wpdb;
-		$table = self::submissions_table_name();
-		$where = self::submissions_where( $route_id, $crm_failed );
+		$table  = self::submissions_table_name();
+		$status = self::status_conditions();
 
-		return $wpdb->get_results(
+		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT * FROM $table$where ORDER BY created_at DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
+				"SELECT COUNT(*) AS started,
+					SUM(CASE WHEN final_action_type IS NOT NULL AND final_action_type <> '' THEN 1 ELSE 0 END) AS finished,
+					SUM(CASE WHEN {$status['sent']} THEN 1 ELSE 0 END) AS sent,
+					SUM(CASE WHEN {$status['failed']} THEN 1 ELSE 0 END) AS failed
+				FROM $table WHERE created_at >= %s",
+				$since
 			)
 		);
-	}
 
-	/**
-	 * Fetch all submissions for CSV export, newest first, optionally
-	 * filtered.
-	 *
-	 * @param string $route_id   Optional route slug to filter by; '' for all.
-	 * @param bool   $crm_failed Only rows whose CRM push failed.
-	 */
-	public static function get_all_submissions( $route_id = '', $crm_failed = false ) {
-		global $wpdb;
-		$table = self::submissions_table_name();
-		$where = self::submissions_where( $route_id, $crm_failed );
-
-		return $wpdb->get_results( "SELECT * FROM $table$where ORDER BY created_at DESC" );
+		return array(
+			'started'  => $row ? (int) $row->started : 0,
+			'finished' => $row ? (int) $row->finished : 0,
+			'sent'     => $row ? (int) $row->sent : 0,
+			'failed'   => $row ? (int) $row->failed : 0,
+		);
 	}
 
 	/**

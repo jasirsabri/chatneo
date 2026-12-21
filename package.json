@@ -1,0 +1,17 @@
+{
+	"name": "chatneo-admin",
+	"version": "2.0.0",
+	"private": true,
+	"description": "Build tooling for ChatNeo's admin screens. The visitor-facing widget (assets/) has no build step.",
+	"license": "GPL-2.0-or-later",
+	"scripts": {
+		"build": "wp-scripts build submissions=./src/submissions/index.js --output-path=build && node tools/copy-dataviews-css.js",
+		"start": "node tools/copy-dataviews-css.js && wp-scripts start submissions=./src/submissions/index.js --output-path=build"
+	},
+	"dependencies": {
+		"@wordpress/dataviews": "22.3.1"
+	},
+	"devDependencies": {
+		"@wordpress/scripts": "38.0.1"
+	}
+}

@@ -143,10 +143,8 @@ class WCW_Ajax {
 					array( 'name' => $name, 'label' => $route['label'] ),
 					$clean_answers
 				);
-				$crm_result = WCW_CRM::push_submission( $settings, $route, $crm_values );
-
-				$submission_data['crm_synced']     = $crm_result['success'] ? 1 : 0;
-				$submission_data['crm_sync_error'] = $crm_result['success'] ? '' : $crm_result['error'];
+				$crm_result      = WCW_CRM::push_submission( $settings, $route, $crm_values );
+				$submission_data = array_merge( $submission_data, WCW_CRM::result_columns( $crm_result ) );
 			}
 		}
 

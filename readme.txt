@@ -1,24 +1,26 @@
 === ChatNeo ===
 Contributors: Consyst Group
-Requires at least: 5.8
+Requires at least: 6.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 1.11.0
+Stable tag: 2.0.0
 License: GPLv2 or later
 
 A floating, conversational WhatsApp chat widget built on a fully generic
 Route engine. Each destination department (Sales, Careers, Support, or
 anything you define in the Route Builder) has its own questions, its own
 ending (a WhatsApp handoff or a direct contact message), and its own
-optional ERPNext CRM mapping — no two routes need to look alike, and
-adding a new one never requires touching code. Every submission is
-stored locally as a fallback, viewable and exportable to CSV from
-ChatNeo > Submissions.
+optional CRM mapping (ERPNext CRM or Frappe CRM) — no two routes need
+to look alike, and adding a new one never requires touching code. Every
+submission is stored locally as a fallback, viewable and exportable to
+CSV from ChatNeo > Submissions.
 
 == Installation ==
 
 1. In wp-admin, go to Plugins > Add New > Upload Plugin.
-2. Choose the chatneo.zip file and click Install Now.
+2. Choose the chatneo-X.Y.Z.zip file and click Install Now. (Use the
+   release zip: a copy taken straight from the source code is missing
+   the built Submissions screen.)
 3. Activate the plugin.
 4. Go to ChatNeo > Settings and enter your WhatsApp number
    (with country code, e.g. +919876543210).
@@ -26,6 +28,8 @@ ChatNeo > Submissions.
    etc. by default) — edit their questions, endings, and CRM mapping,
    or add new ones entirely.
 6. Save. The chat bubble will now appear on your site.
+7. Optional: ChatNeo > Access lets other roles (for example a sales
+   team) see and work with submissions without being administrators.
 
 == Important note on WhatsApp messages ==
 
@@ -38,6 +42,39 @@ first message is what starts a compliant conversation that Whatomate
 can then pick up.
 
 == Changelog ==
+
+= 2.0.0 =
+The admin redesign. Visitors see no change. Your routes, settings and
+past submissions carry over as they are. Needs WordPress 6.8 or newer.
+* New Overview page, where ChatNeo now opens. It shows anything that
+  needs attention (such as conversations that didn't reach your CRM),
+  the last 30 days at a glance, and a setup checklist.
+* Submissions rebuilt with WordPress's own modern list screen: search
+  across names and answers, filter by route or CRM status, and open any
+  conversation to see every answer, the pages the visitor viewed, and
+  the CRM result. Send one or many to the CRM again from the same
+  screen. Sent records have an "Open in CRM" link.
+* Two CRMs to choose from: ERPNext CRM (creates a Lead) and Frappe CRM
+  (creates a CRM Lead). Both use the one connection in Settings. Pick
+  per route in Route Builder under "Send to". Existing routes keep
+  sending exactly where they did.
+* Route Builder: "First name" and "Last name" can now be mapped. They
+  are split from the visitor's name, which Frappe CRM needs because its
+  leads require a first name.
+* New Access page (administrators only). Choose which roles can work
+  with submissions and which can manage ChatNeo. One click creates a
+  "Sales team" role that can see, search, export and resend submissions
+  but can't delete them or change settings. Administrators always have
+  full access.
+* CSV export follows whatever search and filters are on screen. Its date
+  column is now labelled with your site's time zone, which is what it
+  always contained. A cell starting with "=" or "@" (which spreadsheet
+  apps would treat as a formula) is now exported as plain text.
+* The Submissions screen previously showed times shifted by your site's
+  time-zone offset. Times now show correctly.
+* Technical: the database gains two columns (which CRM a submission went
+  to, and the record it created). This is added automatically on update.
+
 
 = 1.11.0 =
 First step of the admin clean-up. Nothing changes for visitors, and no

@@ -14,7 +14,6 @@ class WCW_Settings {
 	const OPTION_KEY = 'wcw_settings';
 
 	public function __construct() {
-		add_action( 'admin_menu', array( $this, 'add_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'wp_ajax_wcw_test_crm_connection', array( $this, 'ajax_test_connection' ) );
@@ -145,27 +144,6 @@ class WCW_Settings {
 		);
 	}
 
-	public function add_menu() {
-		add_menu_page(
-			__( 'ChatNeo', 'whatomate-chat-widget' ),
-			__( 'ChatNeo', 'whatomate-chat-widget' ),
-			'manage_options',
-			'wcw-settings',
-			array( $this, 'render_settings_page' ),
-			self::menu_icon(),
-			58
-		);
-
-		add_submenu_page(
-			'wcw-settings',
-			__( 'Settings', 'whatomate-chat-widget' ),
-			__( 'Settings', 'whatomate-chat-widget' ),
-			'manage_options',
-			'wcw-settings',
-			array( $this, 'render_settings_page' )
-		);
-	}
-
 	public function register_settings() {
 		register_setting(
 			'wcw_settings_group',
@@ -272,7 +250,7 @@ class WCW_Settings {
 	 * secret field was left blank, as it is on every page load).
 	 */
 	public function ajax_test_connection() {
-		if ( ! current_user_can( 'manage_options' ) || ! check_ajax_referer( 'wcw_test_crm_connection', 'nonce', false ) ) {
+		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) || ! check_ajax_referer( 'wcw_test_crm_connection', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'You are not allowed to do this.', 'whatomate-chat-widget' ) ), 403 );
 		}
 
@@ -321,7 +299,7 @@ class WCW_Settings {
 	}
 
 	public function render_settings_page() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) ) {
 			return;
 		}
 
@@ -428,7 +406,7 @@ class WCW_Settings {
 				</table>
 
 				<h2 class="title"><?php esc_html_e( 'ERPNext connection', 'whatomate-chat-widget' ); ?></h2>
-				<p><?php esc_html_e( 'Optional. One connection shared by every route. Which DocType and fields each route sends to is set on that route in Route Builder.', 'whatomate-chat-widget' ); ?></p>
+				<p><?php esc_html_e( 'Optional. Your ERPNext site\'s address and an API key. ERPNext CRM and Frappe CRM both run on that site, so this one connection serves both. Which CRM, record type and fields each route sends to is set on that route in Route Builder.', 'whatomate-chat-widget' ); ?></p>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row"><label for="wcw_crm_base_url"><?php esc_html_e( 'ERPNext address', 'whatomate-chat-widget' ); ?></label></th>

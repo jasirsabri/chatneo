@@ -22,8 +22,8 @@ class WCW_Frontend {
 			return;
 		}
 
-		// Shared responsive layout fixes across all ChatNeo admin pages
-		// (Settings, Route Builder, Submissions).
+		// Shared styles for every ChatNeo admin page (Overview, Submissions,
+		// Route Builder, Settings, Access).
 		wp_enqueue_style( 'wcw-admin', WCW_PLUGIN_URL . 'assets/css/admin.css', array(), WCW_VERSION );
 
 		if ( strpos( $hook, 'wcw-settings' ) === false ) {

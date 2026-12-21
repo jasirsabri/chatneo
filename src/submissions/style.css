@@ -1,0 +1,142 @@
+/* ChatNeo > Submissions. Status is always spelled out; colour only reinforces it. */
+
+.wcw-dataviews {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	margin-top: 12px;
+}
+
+.wcw-notice {
+	margin: 12px 0 0;
+}
+
+.wcw-muted {
+	color: #646970;
+}
+
+.wcw-badge {
+	display: inline-block;
+	padding: 1px 8px;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #3c434a;
+	font-size: 12px;
+	line-height: 1.7;
+	white-space: nowrap;
+}
+
+.wcw-badge--sent {
+	background: #edfaef;
+	color: #007017;
+}
+
+.wcw-badge--failed {
+	background: #fcf0f1;
+	color: #b32d2e;
+}
+
+.wcw-status-cell__error {
+	display: block;
+	margin-top: 4px;
+	max-width: 24ch;
+	font-size: 12px;
+	color: #50575e;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.wcw-answers {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	white-space: normal;
+	max-width: 15rem;
+}
+
+.wcw-answers li {
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wcw-answers__key {
+	color: #646970;
+}
+
+.wcw-confirm__buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.wcw-details__heading {
+	margin: 20px 0 8px;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #50575e;
+}
+
+.wcw-details__crm {
+	padding: 12px;
+	border-radius: 4px;
+	background: #f6f7f7;
+}
+
+.wcw-details__crm--failed {
+	background: #fcf0f1;
+}
+
+.wcw-details__crm--sent {
+	background: #edfaef;
+}
+
+.wcw-details__crm p {
+	margin: 8px 0;
+}
+
+.wcw-details__error {
+	overflow-wrap: anywhere;
+}
+
+.wcw-details__list {
+	margin: 0;
+}
+
+.wcw-details__list > div {
+	display: grid;
+	grid-template-columns: 9em 1fr;
+	gap: 8px;
+	padding: 6px 0;
+	border-top: 1px solid #f0f0f1;
+}
+
+.wcw-details__list > div:first-child {
+	border-top: 0;
+}
+
+.wcw-details__list dt {
+	color: #646970;
+}
+
+.wcw-details__list dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.wcw-details__pages {
+	margin: 0 0 0 1.2em;
+}
+
+.wcw-pre {
+	white-space: pre-line;
+}
+
+@media (max-width: 600px) {
+	.wcw-details__list > div {
+		grid-template-columns: 1fr;
+		gap: 2px;
+	}
+}

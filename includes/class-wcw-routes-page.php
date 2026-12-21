@@ -16,20 +16,8 @@ class WCW_Routes_Page {
 	const NONCE_ACTION = 'wcw_save_routes';
 
 	public function __construct() {
-		add_action( 'admin_menu', array( $this, 'add_menu' ) );
 		add_action( 'admin_post_wcw_save_routes', array( $this, 'handle_save' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
-	}
-
-	public function add_menu() {
-		add_submenu_page(
-			'wcw-settings',
-			__( 'Route Builder', 'whatomate-chat-widget' ),
-			__( 'Route Builder', 'whatomate-chat-widget' ),
-			'manage_options',
-			'wcw-routes',
-			array( $this, 'render_page' )
-		);
 	}
 
 	public function enqueue_assets( $hook ) {
@@ -46,7 +34,7 @@ class WCW_Routes_Page {
 	}
 
 	public function handle_save() {
-		if ( ! current_user_can( 'manage_options' ) || ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), self::NONCE_ACTION ) ) {
+		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) || ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), self::NONCE_ACTION ) ) {
 			wp_die( esc_html__( 'You are not allowed to do this.', 'whatomate-chat-widget' ) );
 		}
 
@@ -62,7 +50,7 @@ class WCW_Routes_Page {
 	}
 
 	public function render_page() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( WCW_Access::CAP_MANAGE ) ) {
 			return;
 		}
 
@@ -116,7 +104,7 @@ class WCW_Routes_Page {
 			'label'        => '',
 			'questions'    => array(),
 			'final_action' => array( 'type' => 'whatsapp', 'message_template' => '', 'contact_phone' => '', 'contact_email' => '' ),
-			'crm'          => array( 'enabled' => false, 'doctype' => '', 'lead_owner' => '', 'field_map' => array(), 'static_fields' => array() ),
+			'crm'          => array( 'enabled' => false, 'connector' => WCW_CRM::DEFAULT_CONNECTOR, 'doctype' => '', 'lead_owner' => '', 'field_map' => array(), 'static_fields' => array() ),
 		);
 	}
 
@@ -185,18 +173,36 @@ class WCW_Routes_Page {
 				</label>
 			</p>
 
-			<h4><?php esc_html_e( 'CRM (ERPNext)', 'whatomate-chat-widget' ); ?></h4>
+			<?php
+			$connector_id = WCW_CRM::route_connector_id( $route );
+			$datalist_id  = 'wcw-record-types-' . $index;
+			?>
+			<h4><?php esc_html_e( 'CRM', 'whatomate-chat-widget' ); ?></h4>
 			<p>
 				<label>
 					<input type="checkbox" class="wcw-crm-enabled" name="<?php echo esc_attr( $name_prefix ); ?>[crm][enabled]" value="1" <?php checked( true, ! empty( $route['crm']['enabled'] ) ); ?> />
-					<?php esc_html_e( 'Push this route\'s submissions to ERPNext (uses the shared connection configured in Settings)', 'whatomate-chat-widget' ); ?>
+					<?php esc_html_e( 'Send this route\'s finished conversations to a CRM (uses the connection in Settings)', 'whatomate-chat-widget' ); ?>
 				</label>
 			</p>
-			<p>
+			<p class="wcw-crm-target">
 				<label>
-					<?php esc_html_e( 'DocType', 'whatomate-chat-widget' ); ?><br />
-					<input type="text" name="<?php echo esc_attr( $name_prefix ); ?>[crm][doctype]" value="<?php echo esc_attr( $route['crm']['doctype'] ); ?>" placeholder="e.g. Lead, Job Applicant" />
+					<?php esc_html_e( 'Send to', 'whatomate-chat-widget' ); ?><br />
+					<select class="wcw-crm-connector" name="<?php echo esc_attr( $name_prefix ); ?>[crm][connector]">
+						<?php foreach ( WCW_CRM::connectors() as $connector ) : ?>
+							<option value="<?php echo esc_attr( $connector->id() ); ?>" data-record-types="<?php echo esc_attr( wp_json_encode( array_keys( $connector->record_types() ) ) ); ?>" <?php selected( $connector_id, $connector->id() ); ?>><?php echo esc_html( $connector->label() ); ?></option>
+						<?php endforeach; ?>
+					</select>
 				</label>
+				<label>
+					<?php esc_html_e( 'Record type', 'whatomate-chat-widget' ); ?><br />
+					<input type="text" class="wcw-crm-doctype" list="<?php echo esc_attr( $datalist_id ); ?>" name="<?php echo esc_attr( $name_prefix ); ?>[crm][doctype]" value="<?php echo esc_attr( $route['crm']['doctype'] ); ?>" placeholder="<?php echo esc_attr( WCW_CRM::get_connector( $connector_id )->default_record_type() ); ?>" />
+					<datalist id="<?php echo esc_attr( $datalist_id ); ?>">
+						<?php foreach ( array_keys( WCW_CRM::get_connector( $connector_id )->record_types() ) as $record_type ) : ?>
+							<option value="<?php echo esc_attr( $record_type ); ?>"></option>
+						<?php endforeach; ?>
+					</datalist>
+				</label>
+				<span class="description" style="display:block;"><?php esc_html_e( 'ERPNext CRM creates a Lead; Frappe CRM creates a CRM Lead. Leave Record type blank for those defaults, or type another DocType name.', 'whatomate-chat-widget' ); ?></span>
 			</p>
 			<p>
 				<label>
@@ -208,11 +214,16 @@ class WCW_Routes_Page {
 			<div class="wcw-crm-field-map">
 				<p class="description"><?php esc_html_e( 'Field mapping (rebuilds automatically as you add/rename questions above):', 'whatomate-chat-widget' ); ?></p>
 				<table class="widefat" style="max-width:520px;">
-					<thead><tr><th><?php esc_html_e( 'Our field', 'whatomate-chat-widget' ); ?></th><th><?php esc_html_e( 'Your DocType field', 'whatomate-chat-widget' ); ?></th></tr></thead>
+					<thead><tr><th><?php esc_html_e( 'Our field', 'whatomate-chat-widget' ); ?></th><th><?php esc_html_e( 'CRM field name', 'whatomate-chat-widget' ); ?></th></tr></thead>
 					<tbody class="wcw-crm-field-map-body">
 						<?php
 						$map_fields = array_merge(
-							array( 'name' => __( 'Name', 'whatomate-chat-widget' ), 'label' => __( 'Route label', 'whatomate-chat-widget' ) ),
+							array(
+								'name'       => __( 'Name', 'whatomate-chat-widget' ),
+								'first_name' => __( 'First name (from Name)', 'whatomate-chat-widget' ),
+								'last_name'  => __( 'Last name (from Name)', 'whatomate-chat-widget' ),
+								'label'      => __( 'Route label', 'whatomate-chat-widget' ),
+							),
 							array_combine( wp_list_pluck( $route['questions'], 'key' ), wp_list_pluck( $route['questions'], 'key' ) )
 						);
 						foreach ( $map_fields as $map_key => $map_label ) :

@@ -109,6 +109,32 @@
 			row.querySelectorAll('.wcw-question-row').forEach(function (qRow) {
 				wireQuestion(qRow, row);
 			});
+
+			// Switching CRM swaps the record-type suggestions and the
+			// placeholder (ERPNext CRM: Lead, Frappe CRM: CRM Lead).
+			var connectorSelect = row.querySelector('.wcw-crm-connector');
+			var doctypeInput = row.querySelector('.wcw-crm-doctype');
+			if (connectorSelect && doctypeInput) {
+				connectorSelect.addEventListener('change', function () {
+					var option = connectorSelect.options[connectorSelect.selectedIndex];
+					var types = [];
+					try {
+						types = JSON.parse(option.getAttribute('data-record-types') || '[]');
+					} catch (e) {
+						types = [];
+					}
+					var datalist = doctypeInput.list;
+					if (datalist) {
+						datalist.innerHTML = '';
+						types.forEach(function (t) {
+							var opt = document.createElement('option');
+							opt.value = t;
+							datalist.appendChild(opt);
+						});
+					}
+					doctypeInput.placeholder = types[0] || '';
+				});
+			}
 		}
 
 		// The route's array index lives in the `name` attribute of its
@@ -186,7 +212,12 @@
 				}
 			});
 
-			var keys = [{ key: 'name', label: 'Name' }, { key: 'label', label: 'Route label' }];
+			var keys = [
+				{ key: 'name', label: 'Name' },
+				{ key: 'first_name', label: 'First name (from Name)' },
+				{ key: 'last_name', label: 'Last name (from Name)' },
+				{ key: 'label', label: 'Route label' }
+			];
 			routeRow.querySelectorAll('.wcw-question-key').forEach(function (input) {
 				var k = input.value.trim();
 				if (k) {

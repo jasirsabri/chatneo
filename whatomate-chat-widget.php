@@ -2,7 +2,9 @@
 /**
  * Plugin Name:       ChatNeo
  * Description:       A floating, conversational WhatsApp chat widget with a fully generic Route engine — each destination department (Sales, Careers, Support, or anything you define) has its own questions, its own ending (WhatsApp handoff or a direct contact message), and its own optional ERPNext CRM mapping, all configured in the Route Builder without touching code.
- * Version:           1.11.0
+ * Version:           2.0.0
+ * Requires at least: 6.8
+ * Requires PHP:      7.4
  * Author:            Consyst Group
  * Text Domain:       whatomate-chat-widget
  *
@@ -13,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'WCW_VERSION', '1.11.0' );
-define( 'WCW_DB_VERSION', '1.9' );
+define( 'WCW_VERSION', '2.0.0' );
+define( 'WCW_DB_VERSION', '2.0' );
 define( 'WCW_PLUGIN_FILE', __FILE__ );
 define( 'WCW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WCW_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -25,7 +27,13 @@ define( 'WCW_SUBMISSIONS_TABLE_NAME', 'wcw_submissions' );
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-db.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-settings.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-routes.php';
+require_once WCW_PLUGIN_DIR . 'includes/crm/interface-wcw-crm-connector.php';
+require_once WCW_PLUGIN_DIR . 'includes/crm/class-wcw-crm-frappe-base.php';
+require_once WCW_PLUGIN_DIR . 'includes/crm/class-wcw-crm-connectors.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-crm.php';
+require_once WCW_PLUGIN_DIR . 'includes/class-wcw-access.php';
+require_once WCW_PLUGIN_DIR . 'includes/class-wcw-rest.php';
+require_once WCW_PLUGIN_DIR . 'includes/class-wcw-admin.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-cache.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-routes-page.php';
 require_once WCW_PLUGIN_DIR . 'includes/class-wcw-submissions-page.php';
@@ -88,9 +96,12 @@ add_action( 'plugins_loaded', 'wcw_maybe_upgrade_db', 5 );
  * upgrade) but no longer written to or displayed separately.
  */
 function wcw_init() {
-	new WCW_Settings();
-	new WCW_Routes_Page();
-	new WCW_Submissions_Page();
+	$settings_page    = new WCW_Settings();
+	$routes_page      = new WCW_Routes_Page();
+	$submissions_page = new WCW_Submissions_Page();
+	$access           = new WCW_Access();
+	new WCW_Admin( $settings_page, $routes_page, $submissions_page, $access );
+	new WCW_REST();
 	new WCW_Ajax();
 	new WCW_Frontend();
 	new WCW_Cache();
