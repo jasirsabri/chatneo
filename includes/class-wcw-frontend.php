@@ -49,7 +49,8 @@ class WCW_Frontend {
 		wp_enqueue_script( 'intl-tel-input', 'https://cdn.jsdelivr.net/npm/intl-tel-input@23.8.0/build/js/intlTelInputWithUtils.min.js', array(), '23.8.0', true );
 
 		wp_enqueue_style( 'wcw-widget', WCW_PLUGIN_URL . 'assets/css/widget.css', array(), WCW_VERSION );
-		wp_enqueue_script( 'wcw-widget', WCW_PLUGIN_URL . 'assets/js/widget.js', array( 'intl-tel-input' ), WCW_VERSION, true );
+		wp_enqueue_script( 'wcw-tz-countries', WCW_PLUGIN_URL . 'assets/js/tz-countries.js', array(), WCW_VERSION, true );
+		wp_enqueue_script( 'wcw-widget', WCW_PLUGIN_URL . 'assets/js/widget.js', array( 'intl-tel-input', 'wcw-tz-countries' ), WCW_VERSION, true );
 
 		$greeting_lines = self::greeting_lines( $settings );
 
@@ -60,6 +61,8 @@ class WCW_Frontend {
 				'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
 				'nonce'         => wp_create_nonce( 'wcw_frontend_nonce' ),
 				'greetingLines' => $greeting_lines,
+				'phoneCountry'  => $settings['phone_country'],
+				'businessNumber' => $settings['whatsapp_number'],
 				'routes'        => WCW_Routes::get_routes_for_frontend(),
 				'i18n'          => array(
 					'invalidName'     => __( "I didn't quite catch that — please share your name.", 'whatomate-chat-widget' ),

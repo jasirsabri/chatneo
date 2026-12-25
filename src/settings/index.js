@@ -11,14 +11,18 @@ import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import {
 	Button,
-	ColorPalette,
+	ColorIndicator,
+	ColorPicker,
+	Dropdown,
 	Notice,
+	SelectControl,
 	RadioControl,
 	Spinner,
 	TextControl,
 	ToggleControl,
 } from '@wordpress/components';
 
+import COUNTRY_CODES from './countries.json';
 import './style.css';
 
 const config = window.wcwSettings || {};
@@ -76,6 +80,25 @@ function greetingLines( values ) {
 		return [ sprintf( preview.agentLine || '%1$s %2$s', values.agent_name.trim(), values.site_name.trim() ), ...( preview.agentRest || [] ) ];
 	}
 	return preview.lines || [];
+}
+
+let countriesCache = null;
+function countryList() {
+	if ( countriesCache ) {
+		return countriesCache;
+	}
+	let names = null;
+	try {
+		names = new Intl.DisplayNames( [ document.documentElement.lang || 'en' ], { type: 'region' } );
+	} catch ( e ) {}
+	countriesCache = COUNTRY_CODES.map( ( code ) => {
+		let name = code;
+		try {
+			name = ( names && names.of( code ) ) || code;
+		} catch ( e ) {}
+		return { value: code, label: `${ name } (${ code })` };
+	} ).sort( ( a, b ) => a.label.localeCompare( b.label ) );
+	return countriesCache;
 }
 
 /* ---------- Preview ---------- */
@@ -212,11 +235,86 @@ function Section( { title, children, description } ) {
 	);
 }
 
-function ColourField( { label, value, colors, onChange } ) {
+const isHex = ( v ) => /^#[0-9A-F]{6}$/i.test( v );
+
+/**
+ * Any colour: a swatch that opens a full colour picker, a hex box to type
+ * or paste a code, and a few quick presets.
+ */
+function ColourField( { label, value, presets, onChange } ) {
+	const [ text, setText ] = useState( value );
+	useEffect( () => setText( value ), [ value ] );
+	const id = useRef( `wcw-colour-${ Math.random().toString( 36 ).slice( 2, 8 ) }` ).current;
+
+	const typed = ( v ) => {
+		let next = v.trim();
+		if ( next && next[ 0 ] !== '#' ) {
+			next = '#' + next;
+		}
+		if ( /^#[0-9A-F]{3}$/i.test( next ) ) {
+			next = '#' + next.slice( 1 ).split( '' ).map( ( c ) => c + c ).join( '' );
+		}
+		setText( v );
+		if ( isHex( next ) ) {
+			onChange( next.toUpperCase() );
+		}
+	};
+
 	return (
 		<div className="wcw-st-colour">
-			<span className="wcw-st-label">{ label }</span>
-			<ColorPalette colors={ colors } value={ value } onChange={ ( c ) => c && onChange( c.toUpperCase() ) } clearable={ false } enableAlpha={ false } />
+			<label className="wcw-st-label" htmlFor={ id }>{ label }</label>
+			<div className="wcw-st-colour__row">
+				<Dropdown
+					popoverProps={ { placement: 'bottom-start' } }
+					renderToggle={ ( { isOpen, onToggle } ) => (
+						<Button
+							className="wcw-st-colour__swatch"
+							onClick={ onToggle }
+							aria-expanded={ isOpen }
+							label={ sprintf(
+								/* translators: 1: field name, 2: hex colour */
+								__( 'Choose %1$s colour (now %2$s)', 'whatomate-chat-widget' ),
+								label,
+								value
+							) }
+						>
+							<ColorIndicator colorValue={ value } />
+						</Button>
+					) }
+					renderContent={ () => (
+						<div className="wcw-st-colour__picker">
+							<ColorPicker color={ value } onChange={ ( c ) => isHex( c ) && onChange( c.toUpperCase() ) } enableAlpha={ false } copyFormat="hex" />
+						</div>
+					) }
+				/>
+				<input
+					id={ id }
+					className={ `wcw-st-colour__hex ${ isHex( text.startsWith( '#' ) ? text : '#' + text ) || /^#?[0-9A-F]{3}$/i.test( text ) ? '' : 'is-invalid' }` }
+					type="text"
+					value={ text }
+					maxLength={ 7 }
+					spellCheck={ false }
+					autoComplete="off"
+					aria-describedby={ `${ id }-help` }
+					onChange={ ( e ) => typed( e.target.value ) }
+					onBlur={ () => setText( value ) }
+				/>
+				<div className="wcw-st-colour__presets" role="group" aria-label={ __( 'Quick picks', 'whatomate-chat-widget' ) }>
+					{ presets.map( ( p ) => (
+						<Button
+							key={ p.color }
+							className={ `wcw-st-colour__preset ${ p.color === value ? 'is-current' : '' }` }
+							onClick={ () => onChange( p.color ) }
+							label={ p.name }
+							showTooltip
+							aria-pressed={ p.color === value }
+						>
+							<ColorIndicator colorValue={ p.color } />
+						</Button>
+					) ) }
+				</div>
+			</div>
+			<p id={ `${ id }-help` } className="wcw-st-muted wcw-st-hint">{ __( 'Click the colour to pick any shade, or type a hex code such as #2E8B7A.', 'whatomate-chat-widget' ) }</p>
 		</div>
 	);
 }
@@ -288,6 +386,10 @@ function SettingsApp() {
 	}
 
 	const set = ( patch ) => setValues( ( v ) => ( { ...v, ...patch } ) );
+	const countryOptions = [
+		{ value: 'auto', label: __( "Visitor's location (automatic)", 'whatomate-chat-widget' ) },
+		...countryList(),
+	];
 	const ratio = contrastRatio( values.bubble_color, values.foreground_color );
 	const digits = digitsOf( values.whatsapp_number );
 	const numberLooksWrong = values.whatsapp_number.trim() !== '' && ( digits.length < 8 || digits.length > 15 );
@@ -367,8 +469,8 @@ function SettingsApp() {
 					</Section>
 
 					<Section title={ __( 'Colours', 'whatomate-chat-widget' ) } description={ __( 'The background colour is used for the bubble, the window header and the visitor\'s own messages.', 'whatomate-chat-widget' ) }>
-						<ColourField label={ __( 'Background', 'whatomate-chat-widget' ) } value={ values.bubble_color } colors={ BACKGROUNDS } onChange={ ( bubble_color ) => set( { bubble_color } ) } />
-						<ColourField label={ __( 'Text and icons', 'whatomate-chat-widget' ) } value={ values.foreground_color } colors={ FOREGROUNDS } onChange={ ( foreground_color ) => set( { foreground_color } ) } />
+						<ColourField label={ __( 'Background', 'whatomate-chat-widget' ) } value={ values.bubble_color } presets={ BACKGROUNDS } onChange={ ( bubble_color ) => set( { bubble_color } ) } />
+						<ColourField label={ __( 'Text and icons', 'whatomate-chat-widget' ) } value={ values.foreground_color } presets={ FOREGROUNDS } onChange={ ( foreground_color ) => set( { foreground_color } ) } />
 						{ ratio !== null && ratio < 3 && ( () => {
 							const better = values.foreground_color.toUpperCase() === '#000000' ? '#FFFFFF' : '#000000';
 							const betterRatio = contrastRatio( values.bubble_color, better );
@@ -436,6 +538,14 @@ function SettingsApp() {
 								</a>
 							</p>
 						) }
+						<SelectControl
+							{ ...FIELD }
+							label={ __( 'Phone questions start on', 'whatomate-chat-widget' ) }
+							value={ values.phone_country }
+							options={ countryOptions }
+							onChange={ ( phone_country ) => set( { phone_country } ) }
+							help={ __( 'When a route asks for a phone number, this country is selected first; visitors can still pick another. "Visitor\'s location" uses the time zone of their device (nothing is sent to any outside service), and falls back to your WhatsApp number\'s country.', 'whatomate-chat-widget' ) }
+						/>
 					</Section>
 
 					<Section title={ __( 'CRM connection', 'whatomate-chat-widget' ) } description={ __( 'One ERPNext site serves both ERPNext CRM and Frappe CRM. Which one each route sends to is set in the Route Builder.', 'whatomate-chat-widget' ) }>

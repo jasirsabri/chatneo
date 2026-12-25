@@ -70,17 +70,50 @@
 				return;
 			}
 			iti = window.intlTelInput(activeInput, {
-				initialCountry: 'auto',
-				geoIpLookup: function (callback) {
-					fetch('https://ipapi.co/json')
-						.then(function (res) { return res.json(); })
-						.then(function (data) { callback(data.country_code || 'us'); })
-						.catch(function () { callback('us'); });
-				},
+				initialCountry: startingCountry(),
 				utilsScript: 'https://cdn.jsdelivr.net/npm/intl-tel-input@23.8.0/build/js/utils.js',
 				separateDialCode: true,
 				dropdownContainer: document.body,
 			});
+		}
+
+		// Which country a phone question starts on. No outside service is
+		// asked (no visitor IP leaves the site):
+		//   1. the country set in ChatNeo > Settings, if one is;
+		//   2. otherwise the visitor's device time zone (Asia/Dubai -> AE);
+		//   3. otherwise the country of the site's own WhatsApp number.
+		// The visitor can always pick another country from the list.
+		function startingCountry() {
+			var set = String(wcwData.phoneCountry || 'auto').toLowerCase();
+			if (/^[a-z]{2}$/.test(set)) {
+				return set;
+			}
+			try {
+				var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+				var fromZone = window.wcwTzCountries && window.wcwTzCountries[zone];
+				if (fromZone) {
+					return fromZone.toLowerCase();
+				}
+			} catch (e) { /* older browsers: fall through */ }
+			return countryOfNumber(wcwData.businessNumber || '');
+		}
+
+		// Country whose dialling code is the longest prefix of the number;
+		// for shared codes (+1, +7) the main country wins.
+		function countryOfNumber(number) {
+			var digits = String(number).replace(/\D/g, '');
+			var data = (window.intlTelInput && window.intlTelInput.getCountryData) ? window.intlTelInput.getCountryData() : [];
+			var best = null;
+			data.forEach(function (c) {
+				if (!c.dialCode || digits.indexOf(c.dialCode) !== 0) {
+					return;
+				}
+				if (!best || c.dialCode.length > best.dialCode.length ||
+					(c.dialCode.length === best.dialCode.length && (c.priority || 0) < (best.priority || 0))) {
+					best = c;
+				}
+			});
+			return best ? best.iso2 : '';
 		}
 
 		function detachPhoneInput() {

@@ -37,6 +37,7 @@ class WCW_Settings {
 
 			// CRM (ERPNext) integration.
 			'crm_auto_retry'      => 1,
+			'phone_country'       => 'auto',
 			'crm_enabled'         => 0,
 			'crm_base_url'        => '',
 			'crm_api_key'         => '',
@@ -216,6 +217,11 @@ class WCW_Settings {
 
 		$clean['crm_auto_retry'] = ! empty( $input['crm_auto_retry'] ) ? 1 : 0;
 
+		// Starting country for phone questions: 'auto' (visitor's time
+		// zone) or a two-letter country code.
+		$country                = isset( $input['phone_country'] ) ? strtoupper( trim( (string) $input['phone_country'] ) ) : 'AUTO';
+		$clean['phone_country'] = preg_match( '/^[A-Z]{2}$/', $country ) ? $country : 'auto';
+
 		$clean['crm_api_key'] = isset( $input['crm_api_key'] )
 			? sanitize_text_field( trim( $input['crm_api_key'] ) )
 			: '';
@@ -278,6 +284,7 @@ class WCW_Settings {
 			'crm_api_key'         => (string) $settings['crm_api_key'],
 			'has_secret'          => '' !== (string) $settings['crm_api_secret'],
 			'crm_auto_retry'      => ! empty( $settings['crm_auto_retry'] ),
+			'phone_country'       => (string) $settings['phone_country'],
 		);
 	}
 

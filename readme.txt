@@ -3,7 +3,7 @@ Contributors: Consyst Group
 Requires at least: 6.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.2.1
 License: GPLv2 or later
 
 A floating, conversational WhatsApp chat widget built on a fully generic
@@ -42,6 +42,25 @@ first message is what starts a compliant conversation that Whatomate
 can then pick up.
 
 == Changelog ==
+
+= 2.2.1 =
+Fixes from the first install on a live WordPress 7.2 site.
+* Phone questions now start on the visitor's own country instead of the
+  United States. ChatNeo works it out from the time zone of the visitor's
+  device, so nothing is sent to any outside service. Before, it asked a
+  free website (ipapi.co) for each visitor's country, which sent their IP
+  address there and often failed, leaving everyone on the US. If the
+  time zone doesn't settle it, the country of your WhatsApp number is
+  used. You can also pick a fixed starting country in Settings.
+* The country list in phone questions is readable on every theme. Some
+  themes' styles for text boxes and lists leaked into it, making the
+  search box huge and the country names faded and oversized.
+* The chat no longer picks up a theme's letter-spacing or capital-letter
+  styling.
+* Colours: choose any colour. Click the colour to open a full picker, or
+  type or paste a hex code (like #2E8B7A); the quick picks are still
+  there.
+* After updating, clear your page cache.
 
 = 2.2.0 =
 A rebuilt Settings page with a live preview, and a fix for phones.
